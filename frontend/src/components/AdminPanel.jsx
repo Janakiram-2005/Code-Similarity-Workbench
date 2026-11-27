@@ -12,9 +12,23 @@ import {
   Shield,
   RefreshCw,
   HardDrive,
+  Lock,
+  KeyRound,
+  LogOut,
+  ArrowLeft,
+  AlertCircle,
+  Radio,
 } from "lucide-react";
 
 export default function AdminPanel({
+  adminUnlocked,
+  adminEmail,
+  adminPasscodeConfigured,
+  passcodeBusy,
+  passcodeError,
+  onAdminLogin,
+  onAdminLogout,
+  onBackToRewriter,
   adminState,
   loading,
   onRefresh,
@@ -23,14 +37,108 @@ export default function AdminPanel({
   onUpdateLimit,
   onRemoveFriend,
   onDismissRequest,
+  onReleaseTeamSession,
 }) {
+  const [passcode, setPasscode] = useState("");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [dailyLimit, setDailyLimit] = useState(25);
   const [busyEmail, setBusyEmail] = useState("");
+  const [releasingSession, setReleasingSession] = useState(false);
+
+  const handlePasscodeSubmit = async (e) => {
+    e.preventDefault();
+    if (!passcode.trim() || passcodeBusy) return;
+    const ok = await onAdminLogin(passcode);
+    if (ok) {
+      setPasscode("");
+    }
+  };
+
+  if (!adminUnlocked) {
+    return (
+      <div className="mx-auto max-w-md py-8">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-6 shadow-2xl space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Admin Passcode Login
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Signed in as <span className="font-mono text-slate-200">{adminEmail}</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onBackToRewriter}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 transition cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Rewriter</span>
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs text-slate-400 leading-relaxed">
+            Option-B Two-Step Security: Your Google account matches <code className="font-mono text-slate-200">ADMIN_EMAIL</code>. Enter <code className="font-mono text-slate-200">ADMIN_PASSCODE</code> from <code className="font-mono text-slate-200">.env</code> to manage friends and release team locks.
+          </div>
+
+          {!adminPasscodeConfigured && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 p-3 text-xs text-amber-200">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+              <span>
+                <code className="font-mono">ADMIN_PASSCODE</code> is not set in backend <code className="font-mono">.env</code> / Cloud Run env. Configure it before signing in.
+              </span>
+            </div>
+          )}
+
+          {passcodeError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-rose-200">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+              <span>{passcodeError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handlePasscodeSubmit} className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">
+                Admin Passcode
+              </label>
+              <div className="relative">
+                <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                <input
+                  type="password"
+                  required
+                  value={passcode}
+                  onChange={(e) => setPasscode(e.target.value)}
+                  placeholder="Enter ADMIN_PASSCODE from .env"
+                  autoFocus
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-9 pr-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={passcodeBusy || !passcode.trim()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 transition cursor-pointer"
+            >
+              <Shield className="h-4 w-4" />
+              <span>{passcodeBusy ? "Verifying Passcode..." : "Admin Sign In"}</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   const friends = adminState?.friends || [];
   const pending = adminState?.pending_requests || [];
+  const teamSession = adminState?.team_session || { active: false };
   const stats = adminState?.stats || {
     total_friends: 0,
     active_friends: 0,
@@ -64,16 +172,25 @@ export default function AdminPanel({
     setBusyEmail("");
   };
 
+  const handleForceRelease = async () => {
+    setReleasingSession(true);
+    await onReleaseTeamSession();
+    setReleasingSession(false);
+  };
+
   return (
     <div className="space-y-4">
-      {/* Header + Stats */}
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/75 p-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Shield className="h-5 w-5 text-emerald-400" />
             <h2 className="text-base font-bold text-white">
-              Admin Access Manager
+              Admin Access &amp; Team Session Manager
             </h2>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+              Passcode Unlocked
+            </span>
             <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-[11px] text-slate-300">
               <HardDrive className="h-3 w-3 text-cyan-400" />
               {adminState?.storage_mode === "gcs"
@@ -82,19 +199,92 @@ export default function AdminPanel({
             </span>
           </div>
           <p className="text-xs text-slate-400">
-            Admin: <span className="font-mono text-slate-200">{adminState?.admin_email}</span> · Add friends&apos; Gmail addresses, pause access, or adjust daily Vertex API limits.
+            Admin: <span className="font-mono text-slate-200">{adminState?.admin_email || adminEmail}</span> · Manage approved Gmail users, daily limits, and single team lock.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToRewriter}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Rewriter</span>
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={onAdminLogout}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 transition cursor-pointer"
+            title="Lock /admin passcode session"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Lock Admin</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Single Active Team Session Banner */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${
+          teamSession.active
+            ? "border-cyan-500/40 bg-cyan-950/20"
+            : "border-slate-800 bg-slate-900/70"
+        }`}
+      >
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <Radio
+              className={`h-4 w-4 ${
+                teamSession.active ? "text-cyan-400 animate-pulse" : "text-slate-500"
+              }`}
+            />
+            <span className={teamSession.active ? "text-cyan-200" : "text-slate-300"}>
+              {teamSession.active
+                ? "Single Team Session Active"
+                : "Single Team Session Idle"}
+            </span>
+          </div>
+          {teamSession.active ? (
+            <p className="text-xs text-slate-300">
+              Occupied by{" "}
+              <span className="font-mono font-semibold text-cyan-200">
+                {teamSession.email}
+              </span>{" "}
+              · Auto-expires in{" "}
+              <span className="font-mono text-amber-300">
+                {Math.max(1, Math.ceil((teamSession.remaining_seconds || 0) / 60))}m
+              </span>{" "}
+              if idle. Other friend emails are blocked until released (Admin remains unaffected).
+            </p>
+          ) : (
+            <p className="text-xs text-slate-400">
+              No friend currently holds the team seat. The next approved friend can sign in (auto-releases after{" "}
+              {adminState?.team_session_timeout_minutes || 20}m inactivity).
+            </p>
+          )}
+        </div>
+
+        {teamSession.active && (
+          <button
+            type="button"
+            onClick={handleForceRelease}
+            disabled={releasingSession}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-600/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-600/35 disabled:opacity-50 transition cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>{releasingSession ? "Releasing..." : "Force End Team Session"}</span>
+          </button>
+        )}
       </div>
 
       {/* Stat Cards */}

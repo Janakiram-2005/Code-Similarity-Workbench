@@ -148,6 +148,21 @@ export default function AuditPanel({
                 : ""}
             </span>
 
+            {result.usage && (
+              <span
+                className={`rounded-md border px-2.5 py-1 font-mono text-[11px] ${
+                  result.usage.cache_hit
+                    ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                    : "border-slate-800 bg-slate-950 text-slate-400"
+                }`}
+                title={`${result.model || ""} · Thinking: ${result.thinking_level || "LOW"}`}
+              >
+                {result.usage.cache_hit
+                  ? "Cache Hit ($0.0000)"
+                  : `${(result.usage.input_tokens || 0) + (result.usage.thinking_tokens || 0) + (result.usage.output_tokens || 0)} tok · ~$${Number(result.usage.estimated_cost_usd || 0).toFixed(4)}`}
+              </span>
+            )}
+
             {!isQuestionSolveMode && result.needs_regeneration && activeAttempt && (
               <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
                 <button

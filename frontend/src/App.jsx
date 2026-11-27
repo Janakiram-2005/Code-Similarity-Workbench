@@ -4,6 +4,7 @@ import CodePanes from "./components/CodePanes.jsx";
 import AuditPanel from "./components/AuditPanel.jsx";
 import AuthGate from "./components/AuthGate.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
+import HistoryDrawer from "./components/HistoryDrawer.jsx";
 import { ApiError, normalizeApiError, parseJsonErrorResponse } from "./utils/errorCodes.js";
 import { AlertOctagon, X, Loader2, ShieldAlert, ArrowLeft } from "lucide-react";
 
@@ -14,6 +15,8 @@ function getViewFromPathname() {
 }
 
 const SAVED_RISK_STORAGE_KEY = "plagremover_saved_max_risk";
+const SAVED_MODEL_STORAGE_KEY = "plagremover_model";
+const SAVED_THINKING_STORAGE_KEY = "plagremover_thinking_level";
 
 function loadSavedThreshold() {
   try {
@@ -30,6 +33,15 @@ function loadSavedThreshold() {
     // Ignore storage errors
   }
   return 30;
+}
+
+function loadSavedPreference(key, fallback) {
+  try {
+    const val = localStorage.getItem(key);
+    return val || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 const SAMPLE_SNIPPETS = {
@@ -250,20 +262,41 @@ export default function App() {
     local_dev_mode: false,
     google_client_id: "",
     user: null,
+    admin_unlocked: false,
+    admin_passcode_configured: true,
+    models: [],
+    default_model: "gemini-3.5-flash-lite",
+    default_thinking_level: "LOW",
   });
   const [authError, setAuthError] = useState("");
   const [deniedInfo, setDeniedInfo] = useState(null);
+  const [teamConflict, setTeamConflict] = useState(null);
   const [requestingAccess, setRequestingAccess] = useState(false);
   const [requestSentMsg, setRequestSentMsg] = useState("");
 
   const [activeView, setActiveView] = useState(() => getViewFromPathname());
   const [adminState, setAdminState] = useState(null);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [passcodeBusy, setPasscodeBusy] = useState(false);
+  const [passcodeError, setPasscodeError] = useState("");
+
+  const [selectedModel, setSelectedModel] = useState(() =>
+    loadSavedPreference(SAVED_MODEL_STORAGE_KEY, "gemini-3.5-flash-lite")
+  );
+  const [thinkingLevel, setThinkingLevel] = useState(() =>
+    loadSavedPreference(SAVED_THINKING_STORAGE_KEY, "LOW")
+  );
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const [language, setLanguage] = useState("C++");
   const [code, setCode] = useState("");
   const [problemStatement, setProblemStatement] = useState("");
   const [questionAttachment, setQuestionAttachment] = useState(null);
+  const [extractedContract, setExtractedContract] = useState(null);
   const [extractingQuestion, setExtractingQuestion] = useState(false);
   const [threshold, setThreshold] = useState(() => loadSavedThreshold());
   const [savedThreshold, setSavedThreshold] = useState(() => loadSavedThreshold());
@@ -286,16 +319,47 @@ export default function App() {
   const [inspectTarget, setInspectTarget] = useState("original");
   const [jumpRequest, setJumpRequest] = useState(null);
 
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const t = setInterval(() => {
+      setCooldownSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [cooldownSeconds]);
+
   const fetchSession = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/session", { credentials: "include" });
       if (!res.ok) throw new Error("Session check failed");
       const data = await res.json();
       setAuthState(data);
+      if (data.models?.length) {
+        const validIds = new Set(data.models.map((m) => m.id));
+        setSelectedModel((prev) =>
+          validIds.has(prev) ? prev : data.default_model || "gemini-3.5-flash-lite"
+        );
+      }
+      if (data.rate_limit?.cooldown_remaining > 0) {
+        setCooldownSeconds(data.rate_limit.cooldown_remaining);
+      }
     } catch {
       // Keep current authState if server offline
     } finally {
       setAuthLoading(false);
+    }
+  }, []);
+
+  const fetchHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch("/api/history", { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setHistoryEntries(data.entries || []);
+    } catch {
+      // Ignore transient load error
+    } finally {
+      setHistoryLoading(false);
     }
   }, []);
 
@@ -321,12 +385,21 @@ export default function App() {
       const normalized = normalizeApiError(err, fallbackStatus);
       setErrorState(normalized);
 
+      if (normalized.retryAfter && normalized.code === "RATE_LIMITED") {
+        setCooldownSeconds((prev) => Math.max(prev, normalized.retryAfter));
+      }
+      if (
+        normalized.code === "ADMIN_PASSCODE_REQUIRED" ||
+        normalized.code === "ADMIN_INVALID_PASSCODE"
+      ) {
+        setAuthState((prev) => ({ ...prev, admin_unlocked: false }));
+      }
       if (normalized.code === "UNAUTHORIZED" || normalized.code === "AUTH_NOT_CONFIGURED") {
         fetchSession();
       } else if (normalized.code === "QUOTA_EXCEEDED") {
         fetchSession();
       } else if (normalized.code === "ACCESS_DENIED") {
-        setAuthState((prev) => ({ ...prev, user: null }));
+        setAuthState((prev) => ({ ...prev, user: null, admin_unlocked: false }));
         fetchSession();
       }
       return normalized;
@@ -354,9 +427,10 @@ export default function App() {
     async (probe = false) => {
       setHealthChecking(true);
       try {
-        const res = await fetch(probe ? "/api/health?probe=1" : "/api/health", {
-          credentials: "include",
-        });
+        const url = probe
+          ? `/api/health?probe=1&model=${encodeURIComponent(selectedModel)}`
+          : "/api/health";
+        const res = await fetch(url, { credentials: "include" });
         if (!res.ok) {
           throw await parseJsonErrorResponse(res);
         }
@@ -384,26 +458,74 @@ export default function App() {
         setHealthChecking(false);
       }
     },
-    [handleApiFailure]
+    [handleApiFailure, selectedModel]
   );
 
   useEffect(() => {
     fetchSession();
     fetchHealth(false);
-    const timer = setInterval(() => fetchHealth(false), 12000);
+    const timer = setInterval(() => fetchHealth(false), 15000);
     return () => clearInterval(timer);
   }, [fetchSession, fetchHealth]);
 
   useEffect(() => {
-    if (authState.user?.role === "admin") {
+    if (authState.user) {
+      fetchHistory();
+    } else {
+      setHistoryEntries([]);
+    }
+  }, [authState.user, fetchHistory]);
+
+  useEffect(() => {
+    if (authState.user?.role === "admin" && authState.admin_unlocked) {
       fetchAdminUsers();
     }
-  }, [authState.user, fetchAdminUsers]);
+  }, [authState.user, authState.admin_unlocked, fetchAdminUsers]);
+
+  // Keep active friend's team lock alive while tab is open & visible
+  useEffect(() => {
+    if (!authState.user || authState.user.role !== "friend") return;
+    const ping = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/api/auth/heartbeat", {
+          method: "POST",
+          credentials: "include",
+        });
+        if (res.status === 401) {
+          fetchSession();
+        }
+      } catch {
+        // Ignore network hiccup
+      }
+    };
+    const id = setInterval(ping, 180000);
+    return () => clearInterval(id);
+  }, [authState.user, fetchSession]);
+
+  const handleModelChange = (nextModel) => {
+    setSelectedModel(nextModel);
+    try {
+      localStorage.setItem(SAVED_MODEL_STORAGE_KEY, nextModel);
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const handleThinkingLevelChange = (nextLevel) => {
+    setThinkingLevel(nextLevel);
+    try {
+      localStorage.setItem(SAVED_THINKING_STORAGE_KEY, nextLevel);
+    } catch {
+      // Ignore storage error
+    }
+  };
 
   const handleGoogleCredential = useCallback(async (idToken) => {
     setAuthError("");
     setRequestSentMsg("");
     setDeniedInfo(null);
+    setTeamConflict(null);
     try {
       const res = await fetch("/api/auth/google", {
         method: "POST",
@@ -413,7 +535,9 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 403 && data.code === "ACCESS_DENIED") {
+        if (res.status === 423 && data.code === "TEAM_SESSION_ACTIVE") {
+          setTeamConflict(data);
+        } else if (res.status === 403 && data.code === "ACCESS_DENIED") {
           setDeniedInfo({ ...data, id_token: idToken });
         } else {
           setAuthError(data.error || "Google Sign-In failed.");
@@ -422,6 +546,7 @@ export default function App() {
       }
       setAuthState((prev) => ({ ...prev, user: data.user }));
       setDeniedInfo(null);
+      setTeamConflict(null);
     } catch {
       setAuthError("Unable to reach authentication server.");
     }
@@ -453,11 +578,59 @@ export default function App() {
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
-    setAuthState((prev) => ({ ...prev, user: null }));
+    setAuthState((prev) => ({ ...prev, user: null, admin_unlocked: false }));
     setAdminState(null);
+    setHistoryEntries([]);
     navigateView("workspace");
     setResult(null);
     setErrorState(null);
+  };
+
+  const handleAdminPasscodeLogin = async (passcode) => {
+    setPasscodeBusy(true);
+    setPasscodeError("");
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ passcode }),
+      });
+      if (!res.ok) {
+        const err = await parseJsonErrorResponse(res);
+        setPasscodeError(err.message || "Admin passcode verification failed.");
+        return false;
+      }
+      setAuthState((prev) => ({ ...prev, admin_unlocked: true }));
+      return true;
+    } catch {
+      setPasscodeError("Unable to reach authentication server.");
+      return false;
+    } finally {
+      setPasscodeBusy(false);
+    }
+  };
+
+  const handleAdminPasscodeLogout = async () => {
+    await fetch("/api/admin/logout", { method: "POST", credentials: "include" }).catch(() => {});
+    setAuthState((prev) => ({ ...prev, admin_unlocked: false }));
+    setAdminState(null);
+    setPasscodeError("");
+  };
+
+  const handleReleaseTeamSession = async () => {
+    setErrorState(null);
+    try {
+      const res = await fetch("/api/admin/release-session", {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) throw await parseJsonErrorResponse(res);
+      const data = await res.json();
+      setAdminState(data.state);
+    } catch (err) {
+      handleApiFailure(err);
+    }
   };
 
   const handleAddFriend = async (payload) => {
@@ -539,6 +712,137 @@ export default function App() {
     }
   };
 
+  const handleSaveManualHistory = async () => {
+    try {
+      const best =
+        result?.best_attempt ||
+        result?.attempts?.[result.attempts.length - 1] ||
+        null;
+      const res = await fetch("/api/history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          mode: result ? (result.mode === "question_solve" ? "solve" : result.audited_only ? "audit" : "regenerate") : "manual",
+          title: result?.contract?.title || "",
+          language,
+          model: selectedModel,
+          thinking_level: thinkingLevel,
+          problem_statement: problemStatement,
+          original_code: code,
+          clean_code: best?.code || "",
+          original_score: result?.original?.hybrid_score ?? null,
+          clean_score: best?.hybrid_score ?? result?.original?.hybrid_score ?? null,
+          threshold,
+          passed: result?.passed ?? null,
+          why_it_changed: best?.why_it_changed || [],
+        }),
+      });
+      if (!res.ok) throw await parseJsonErrorResponse(res);
+      const data = await res.json();
+      setHistoryEntries(data.entries || []);
+      setPipelineStatus("Saved snapshot to your 5-day private history.");
+    } catch (err) {
+      handleApiFailure(err);
+    }
+  };
+
+  const handleLoadHistoryEntry = (item) => {
+    setLanguage(item.language || "C++");
+    setCode(item.original_code || item.clean_code || "");
+    setProblemStatement(item.problem_statement || "");
+    setExtractedContract(null);
+    setQuestionAttachment(null);
+    if (item.model) handleModelChange(item.model);
+    if (item.thinking_level) handleThinkingLevelChange(item.thinking_level);
+    if (typeof item.threshold === "number") setThreshold(item.threshold);
+
+    if (item.clean_code) {
+      const synthAttempt = {
+        attempt_number: 1,
+        code: item.clean_code,
+        hybrid_score: item.clean_score ?? 0,
+        ai_score: item.clean_score ?? 0,
+        style_score: item.clean_score ?? 0,
+        style_signals: [],
+        structural_similarity: 0,
+        max_similarity: 0,
+        audit: {
+          ai_score: item.clean_score ?? 0,
+          category_scores: {
+            syntax_boilerplate: 0,
+            logic_predictability: 0,
+            comment_naming_tells: 0,
+            contest_realism: Math.max(0, 100 - (item.clean_score ?? 0)),
+          },
+          flagged_lines: [],
+          mistakes_summary: "Restored from your 5-day saved history.",
+          preserves_topic: true,
+          topic_drift_reason: "",
+        },
+        why_it_changed: item.why_it_changed || [],
+        verification: { logic_ok: true, complete: true, preserves_topic: true, issues: [] },
+      };
+      setResult({
+        mode: item.mode === "solve" ? "question_solve" : "student_audit",
+        threshold: item.threshold ?? 30,
+        language: item.language || "C++",
+        model: item.model,
+        thinking_level: item.thinking_level,
+        original:
+          item.mode === "solve"
+            ? null
+            : {
+                hybrid_score: item.original_score ?? item.clean_score ?? 0,
+                ai_score: item.original_score ?? item.clean_score ?? 0,
+                style_score: 0,
+                style_signals: [],
+                audit: {
+                  ai_score: item.original_score ?? item.clean_score ?? 0,
+                  category_scores: {
+                    syntax_boilerplate: 0,
+                    logic_predictability: 0,
+                    comment_naming_tells: 0,
+                    contest_realism: 50,
+                  },
+                  flagged_lines: [],
+                  mistakes_summary: "Restored from saved history.",
+                  preserves_topic: true,
+                  topic_drift_reason: "",
+                },
+              },
+        contract: item.title ? { title: item.title, core_algorithm: "Saved History" } : null,
+        audited_only: false,
+        needs_regeneration: item.mode !== "audit",
+        passed: item.passed ?? true,
+        passed_attempt: 1,
+        attempts: [synthAttempt],
+        best_attempt: synthAttempt,
+      });
+      setInspectTarget("attempt");
+      setSelectedAttemptNumber(1);
+    } else {
+      setResult(null);
+    }
+
+    setHistoryOpen(false);
+    setPipelineStatus(`Loaded "${item.title || "saved snippet"}" from history.`);
+  };
+
+  const handleDeleteHistoryEntry = async (entryId) => {
+    try {
+      const res = await fetch(`/api/history/${encodeURIComponent(entryId)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw await parseJsonErrorResponse(res);
+      const data = await res.json();
+      setHistoryEntries(data.entries || []);
+    } catch (err) {
+      handleApiFailure(err);
+    }
+  };
+
   const handleLanguageChange = (nextLang) => {
     const isUsingAnySample =
       Boolean(code.trim()) &&
@@ -572,40 +876,48 @@ export default function App() {
     setInspectTarget(finalResult.mode === "question_solve" ? "attempt" : "original");
     setSelectedAttemptNumber(finalResult?.best_attempt?.attempt_number ?? null);
 
+    const cacheTag = finalResult?.usage?.cache_hit ? " · Cache Hit ($0.00)" : "";
+
     if (finalResult.mode === "question_solve") {
       if (finalResult.passed) {
         setPipelineStatus(
-          `Solved & verified from question on Try ${finalResult.passed_attempt}/${finalResult.attempts?.length || 3} (Risk: ${finalResult.best_attempt.hybrid_score}%).`
+          `Solved & verified on Try ${finalResult.passed_attempt}/${finalResult.attempts?.length || 3} (Risk: ${finalResult.best_attempt.hybrid_score}%)${cacheTag}.`
         );
       } else {
         setPipelineStatus(
-          `Generated ${finalResult.attempts?.length || 3} candidates from question — selected best (${finalResult.best_attempt.hybrid_score}%).`
+          `Generated ${finalResult.attempts?.length || 3} candidates — best (${finalResult.best_attempt.hybrid_score}%)${cacheTag}.`
         );
       }
     } else if (finalResult.audited_only) {
       if (finalResult.needs_regeneration) {
         setPipelineStatus(
-          `Scan complete: ${finalResult.original.hybrid_score}% (> ${finalResult.threshold}% threshold). Ready to Remove Plag.`
+          `Scan complete: ${finalResult.original.hybrid_score}% (> ${finalResult.threshold}%). Ready to Remove Plag${cacheTag}.`
         );
       } else {
         setPipelineStatus(
-          `Scan complete: ${finalResult.original.hybrid_score}% (<= ${finalResult.threshold}% threshold — Already Clean).`
+          `Scan complete: ${finalResult.original.hybrid_score}% (<= ${finalResult.threshold}% — Already Clean)${cacheTag}.`
         );
       }
     } else if (!finalResult.needs_regeneration) {
       setPipelineStatus(
-        `Source code passed at ${finalResult.original.hybrid_score}% (<= ${finalResult.threshold}% threshold).`
+        `Source code passed at ${finalResult.original.hybrid_score}% (<= ${finalResult.threshold}%)${cacheTag}.`
       );
     } else if (finalResult.passed) {
       setPipelineStatus(
-        `Passed & verified on Try ${finalResult.passed_attempt}/${finalResult.attempts?.length || 3}: risk reduced from ${finalResult.original.hybrid_score}% to ${finalResult.best_attempt.hybrid_score}%.`
+        `Passed & verified on Try ${finalResult.passed_attempt}/${finalResult.attempts?.length || 3}: risk ${finalResult.original.hybrid_score}% → ${finalResult.best_attempt.hybrid_score}%${cacheTag}.`
       );
     } else {
       setPipelineStatus(
-        `Completed ${finalResult.attempts?.length || 3} attempts — selected best verified rewrite (${finalResult.best_attempt.hybrid_score}%).`
+        `Completed ${finalResult.attempts?.length || 3} attempts — best (${finalResult.best_attempt.hybrid_score}%)${cacheTag}.`
       );
     }
+
+    if (!finalResult?.usage?.cache_hit) {
+      const waitSec = authState.user?.role === "admin" ? 2 : 5;
+      setCooldownSeconds(waitSec);
+    }
     fetchSession();
+    fetchHistory();
   };
 
   const handleSaveThreshold = () => {
@@ -645,7 +957,7 @@ export default function App() {
   };
 
   const runStreamPipeline = async (action, endpoint, requestBody, requireCode = true) => {
-    if ((requireCode && !code.trim()) || runningAction) return;
+    if ((requireCode && !code.trim()) || runningAction || cooldownSeconds > 0) return;
 
     const requestId =
       typeof crypto !== "undefined" && crypto.randomUUID
@@ -660,14 +972,19 @@ export default function App() {
     if (action === "check" || action === "solve") {
       setResult(null);
     }
-    setPipelineStatus("Connecting to PlagRemover pipeline...");
+    setPipelineStatus(`Connecting (${selectedModel} · Thinking: ${thinkingLevel})...`);
 
     try {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ ...requestBody, request_id: requestId }),
+        body: JSON.stringify({
+          ...requestBody,
+          model: selectedModel,
+          thinking_level: thinkingLevel,
+          request_id: requestId,
+        }),
         signal: controller.signal,
       });
 
@@ -752,6 +1069,7 @@ export default function App() {
       language,
       problem_statement: problemStatement,
       question_attachment: questionAttachment,
+      existing_contract: extractedContract,
       threshold,
     });
   };
@@ -767,7 +1085,7 @@ export default function App() {
       question_attachment: questionAttachment,
       threshold,
       existing_original: hasFreshAudit ? result.original : null,
-      existing_contract: hasFreshAudit ? result.contract : null,
+      existing_contract: hasFreshAudit ? result.contract : extractedContract,
       force: Boolean(hasFreshAudit && result.audited_only),
     });
   };
@@ -781,6 +1099,7 @@ export default function App() {
         language,
         problem_statement: problemStatement,
         question_attachment: questionAttachment,
+        existing_contract: extractedContract,
         threshold,
       },
       false
@@ -788,7 +1107,7 @@ export default function App() {
   };
 
   const handleRetryBetter = () => {
-    if (!result || runningAction) return;
+    if (!result || runningAction || cooldownSeconds > 0) return;
     if (result.mode === "question_solve") {
       runStreamPipeline(
         "retry",
@@ -798,7 +1117,7 @@ export default function App() {
           problem_statement: problemStatement,
           question_attachment: questionAttachment,
           threshold,
-          existing_contract: result.contract,
+          existing_contract: result.contract || extractedContract,
           previous_attempts: result.attempts || [],
           retry_for_better: true,
         },
@@ -814,7 +1133,7 @@ export default function App() {
       question_attachment: questionAttachment,
       threshold,
       existing_original: result.original,
-      existing_contract: result.contract,
+      existing_contract: result.contract || extractedContract,
       previous_attempts: result.attempts || [],
       retry_for_better: true,
       force: true,
@@ -824,6 +1143,7 @@ export default function App() {
   const handleUploadQuestionFile = (file) => {
     if (!file) return;
     setErrorState(null);
+    setExtractedContract(null);
 
     const lower = file.name.toLowerCase();
     const isText = file.type.startsWith("text/") || lower.endsWith(".txt") || lower.endsWith(".md");
@@ -846,7 +1166,7 @@ export default function App() {
       };
       setQuestionAttachment(attachment);
       setExtractingQuestion(true);
-      setPipelineStatus(`Extracting problem text from ${file.name}...`);
+      setPipelineStatus(`Extracting problem text from ${file.name} via ${selectedModel}...`);
 
       try {
         const resp = await fetch("/api/extract-question", {
@@ -856,6 +1176,8 @@ export default function App() {
           body: JSON.stringify({
             problem_statement: problemStatement,
             question_attachment: attachment,
+            model: selectedModel,
+            thinking_level: thinkingLevel,
           }),
         });
         if (!resp.ok) {
@@ -865,7 +1187,10 @@ export default function App() {
         if (data.extracted_text) {
           setProblemStatement(data.extracted_text);
         }
-        setPipelineStatus(`Parsed ${file.name} — ready for Check Plag or Solve Question.`);
+        if (data.contract) {
+          setExtractedContract(data.contract);
+        }
+        setPipelineStatus(`Parsed ${file.name} — cached Problem Contract to minimize API tokens.`);
       } catch (err) {
         handleApiFailure(err);
         setPipelineStatus("");
@@ -896,12 +1221,17 @@ export default function App() {
         googleClientId={authState.google_client_id}
         authError={authError}
         deniedInfo={deniedInfo}
+        teamConflict={teamConflict}
         onGoogleCredential={handleGoogleCredential}
         onRequestAccess={handleRequestAccess}
         onResetDenied={() => {
           setDeniedInfo(null);
           setAuthError("");
           setRequestSentMsg("");
+        }}
+        onResetConflict={() => {
+          setTeamConflict(null);
+          setAuthError("");
         }}
         requestingAccess={requestingAccess}
         requestSentMsg={requestSentMsg}
@@ -918,9 +1248,18 @@ export default function App() {
         user={authState.user}
         localDevMode={authState.local_dev_mode}
         activeView={activeView}
-        onChangeView={navigateView}
-        pendingRequestsCount={adminState?.stats?.pending_count || 0}
         onLogout={handleLogout}
+        models={authState.models}
+        selectedModel={selectedModel}
+        onModelChange={handleModelChange}
+        thinkingLevel={thinkingLevel}
+        onThinkingLevelChange={handleThinkingLevelChange}
+        historyCount={historyEntries.length}
+        onOpenHistory={() => {
+          setHistoryOpen(true);
+          fetchHistory();
+        }}
+        cooldownSeconds={cooldownSeconds}
         language={language}
         onLanguageChange={handleLanguageChange}
         threshold={threshold}
@@ -969,6 +1308,14 @@ export default function App() {
         {activeView === "admin" ? (
           authState.user?.role === "admin" ? (
             <AdminPanel
+              adminUnlocked={Boolean(authState.admin_unlocked)}
+              adminEmail={authState.user.email}
+              adminPasscodeConfigured={authState.admin_passcode_configured !== false}
+              passcodeBusy={passcodeBusy}
+              passcodeError={passcodeError}
+              onAdminLogin={handleAdminPasscodeLogin}
+              onAdminLogout={handleAdminPasscodeLogout}
+              onBackToRewriter={() => navigateView("workspace")}
               adminState={adminState}
               loading={adminLoading}
               onRefresh={fetchAdminUsers}
@@ -977,6 +1324,7 @@ export default function App() {
               onUpdateLimit={handleUpdateFriendLimit}
               onRemoveFriend={handleRemoveFriend}
               onDismissRequest={handleDismissRequest}
+              onReleaseTeamSession={handleReleaseTeamSession}
             />
           ) : (
             <div className="mx-auto max-w-lg rounded-2xl border border-rose-500/35 bg-slate-900/85 p-6 text-center space-y-3">
@@ -988,10 +1336,10 @@ export default function App() {
                   ADMIN_FORBIDDEN (403)
                 </span>
                 <h2 className="text-base font-bold text-white">
-                  Admin Access Required
+                  Admin Google Account Required
                 </h2>
                 <p className="text-xs text-slate-400">
-                  The <code className="font-mono text-slate-200">/admin</code> page is restricted to the configured Admin Gmail account.
+                  Option-B Admin security requires both signing in with <code className="font-mono text-slate-200">ADMIN_EMAIL</code> and entering <code className="font-mono text-slate-200">ADMIN_PASSCODE</code>.
                 </p>
               </div>
               <button
@@ -1012,11 +1360,17 @@ export default function App() {
               onCodeChange={setCode}
               language={language}
               problemStatement={problemStatement}
-              onProblemStatementChange={setProblemStatement}
+              onProblemStatementChange={(val) => {
+                setProblemStatement(val);
+                setExtractedContract(null);
+              }}
               questionAttachment={questionAttachment}
               extractingQuestion={extractingQuestion}
               onUploadQuestionFile={handleUploadQuestionFile}
-              onRemoveQuestionFile={() => setQuestionAttachment(null)}
+              onRemoveQuestionFile={() => {
+                setQuestionAttachment(null);
+                setExtractedContract(null);
+              }}
               onLoadSample={handleLoadSample}
               onClearCode={handleClearCode}
               result={result}
@@ -1025,7 +1379,7 @@ export default function App() {
               onInspectOriginal={() => setInspectTarget("original")}
               inspectTarget={inspectTarget}
               jumpRequest={jumpRequest}
-              runningAction={runningAction}
+              runningAction={runningAction || cooldownSeconds > 0}
               onRetryBetter={handleRetryBetter}
             />
 
@@ -1039,6 +1393,19 @@ export default function App() {
           </>
         )}
       </main>
+
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        entries={historyEntries}
+        loading={historyLoading}
+        userEmail={authState.user?.email || ""}
+        canSaveCurrent={Boolean(code.trim() || result?.best_attempt?.code)}
+        onSaveCurrent={handleSaveManualHistory}
+        onRefresh={fetchHistory}
+        onLoadEntry={handleLoadHistoryEntry}
+        onDeleteEntry={handleDeleteHistoryEntry}
+      />
     </div>
   );
 }

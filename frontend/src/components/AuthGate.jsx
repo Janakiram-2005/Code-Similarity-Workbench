@@ -7,15 +7,19 @@ import {
   AlertCircle,
   Loader2,
   LogOut,
+  Users,
+  RefreshCw,
 } from "lucide-react";
 
 export default function AuthGate({
   googleClientId,
   authError,
   deniedInfo,
+  teamConflict,
   onGoogleCredential,
   onRequestAccess,
   onResetDenied,
+  onResetConflict,
   requestingAccess,
   requestSentMsg,
 }) {
@@ -65,7 +69,7 @@ export default function AuthGate({
     script.dataset.gsi = "1";
     script.onload = initButton;
     document.head.appendChild(script);
-  }, [googleClientId, onGoogleCredential, deniedInfo]);
+  }, [googleClientId, onGoogleCredential, deniedInfo, teamConflict]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
@@ -87,12 +91,12 @@ export default function AuthGate({
         <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-2 text-xs text-slate-300">
           <div className="flex items-center gap-2 font-semibold text-slate-200">
             <Lock className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Invite-Only Google Access</span>
+            <span>Invite-Only Google Access · Single Team Seat</span>
           </div>
           <p className="text-slate-400 leading-relaxed">
             Sign in with your approved Gmail account to check AI code risk,
-            rewrite code into compact human idioms, or synthesize solutions from
-            questions.
+            rewrite code into compact human idioms, or solve uploaded problems.
+            Only one non-admin team session runs at a time; Admin can always sign in.
           </p>
         </div>
 
@@ -107,6 +111,39 @@ export default function AuthGate({
           <div className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/35 p-3 text-xs text-emerald-200">
             <MailCheck className="h-4 w-4 shrink-0 text-emerald-400 mt-0.5" />
             <span>{requestSentMsg}</span>
+          </div>
+        )}
+
+        {teamConflict && (
+          <div className="space-y-3 rounded-xl border border-cyan-500/35 bg-cyan-950/20 p-4 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold text-cyan-200">
+                <Users className="h-4 w-4 text-cyan-400" />
+                <span>Team Session Currently Active</span>
+              </div>
+              <span className="rounded bg-cyan-500/20 border border-cyan-500/35 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+                TEAM_SESSION_ACTIVE
+              </span>
+            </div>
+            <p className="text-slate-300 leading-relaxed">
+              Active user:{" "}
+              <span className="font-mono text-cyan-200">
+                {teamConflict.active_email || "team member"}
+              </span>
+              {teamConflict.remaining_seconds
+                ? ` (~${Math.max(1, Math.ceil(teamConflict.remaining_seconds / 60))}m idle timeout left)`
+                : ""}
+              . Ask them to click Sign Out when done, or ask Admin to release the seat on{" "}
+              <code className="font-mono text-slate-200">/admin</code>.
+            </p>
+            <button
+              type="button"
+              onClick={onResetConflict}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-500/40 bg-slate-900 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-slate-800 transition cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Try Sign-In Again (or Sign in as Admin below)</span>
+            </button>
           </div>
         )}
 

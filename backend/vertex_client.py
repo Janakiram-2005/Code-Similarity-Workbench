@@ -1,4 +1,4 @@
-"""Stateless Vertex AI client using a local service account key file."""
+"""Stateless Vertex AI client with multi-model catalog, thinking-level control, cost tracking, and local/ADC auth."""
 
 from __future__ import annotations
 
@@ -26,9 +26,55 @@ load_dotenv(BACKEND_DIR / ".env")
 CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 DEFAULT_LOCATION = "us-central1"
 GLOBAL_LOCATION = "global"
-DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_THINKING_LEVEL = "LOW"
+VALID_THINKING_LEVELS = ("LOW", "MEDIUM", "HIGH")
 MAX_OUTPUT_TOKENS = 65536
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+MODEL_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite",
+        "tier": "low",
+        "badge": "Low Cost (Default)",
+        "location": GLOBAL_LOCATION,
+        "input_per_1m": 0.30,
+        "output_per_1m": 0.30,
+        "description": "Ultra-fast & lowest cost ($0.30 / 1M in & out)",
+    },
+    {
+        "id": "gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash",
+        "tier": "balanced",
+        "badge": "Balanced",
+        "location": GLOBAL_LOCATION,
+        "input_per_1m": 0.75,
+        "output_per_1m": 3.75,
+        "description": "Balanced speed & refactoring quality ($0.75 / $3.75 per 1M)",
+    },
+    {
+        "id": "gemini-4-hydrogen",
+        "label": "Gemini 4 Hydrogen",
+        "tier": "high",
+        "badge": "Stealth",
+        "location": GLOBAL_LOCATION,
+        "input_per_1m": 1.50,
+        "output_per_1m": 7.50,
+        "description": "High-stealth human idioms ($1.50 / $7.50 per 1M)",
+    },
+    {
+        "id": "gemini-4-argon",
+        "label": "Gemini 4 Argon",
+        "tier": "max",
+        "badge": "Heavy",
+        "location": GLOBAL_LOCATION,
+        "input_per_1m": 2.00,
+        "output_per_1m": 10.00,
+        "description": "Deepest contest reasoning for tough algorithms ($2 / $10 promo)",
+    },
+]
+_MODEL_BY_ID: dict[str, dict[str, Any]] = {m["id"]: m for m in MODEL_CATALOG}
 
 
 class MissingVertexKeyError(Exception):
@@ -64,99 +110,49 @@ class VertexAttachmentError(VertexClientError):
 
 
 class CategoryScoresSchema(BaseModel):
-    syntax_boilerplate: int = Field(
-        ge=0,
-        le=100,
-        description="0-100 AI risk score for textbook syntax, defensive guards, and template boilerplate.",
-    )
-    logic_predictability: int = Field(
-        ge=0,
-        le=100,
-        description="0-100 AI risk score for overly canonical LLM phrasing of algorithms and control flow.",
-    )
-    comment_naming_tells: int = Field(
-        ge=0,
-        le=100,
-        description="0-100 AI risk score for LLM-style comments, docstrings, and uniform enterprise naming.",
-    )
-    contest_realism: int = Field(
-        ge=0,
-        le=100,
-        description="0-100 authenticity score where 100 means genuinely human timed-contest style and 0 means clearly synthetic AI output.",
-    )
+    syntax_boilerplate: int = Field(ge=0, le=100)
+    logic_predictability: int = Field(ge=0, le=100)
+    comment_naming_tells: int = Field(ge=0, le=100)
+    contest_realism: int = Field(ge=0, le=100)
 
 
 class FlaggedLineSchema(BaseModel):
-    line: int = Field(ge=1, description="1-based line number in the submitted code.")
-    severity: Literal["high", "medium"] = Field(description="Severity of the AI plagiarism tell.")
-    reason: str = Field(description="Concise technical explanation of why this line appears AI-generated.")
+    line: int = Field(ge=1)
+    severity: Literal["high", "medium"]
+    reason: str
 
 
 class AuditResultSchema(BaseModel):
-    ai_score: int = Field(
-        ge=0,
-        le=100,
-        description="Overall 0-100 strict probability score that the code is AI-generated.",
-    )
+    ai_score: int = Field(ge=0, le=100)
     category_scores: CategoryScoresSchema
-    flagged_lines: list[FlaggedLineSchema] = Field(
-        default_factory=list,
-        description="Specific 1-based lines exhibiting AI plagiarism tells.",
-    )
-    mistakes_summary: str = Field(
-        description="Concise forensic summary of AI tells, unnatural patterns, or why the code reads as human.",
-    )
-    preserves_topic: bool = Field(
-        default=True,
-        description="True if the code aligns with the problem statement/contract without topic drift or wrong complexity.",
-    )
-    topic_drift_reason: str = Field(
-        default="",
-        description="Empty string when preserves_topic is True; otherwise explain the algorithmic or I/O mismatch.",
-    )
+    flagged_lines: list[FlaggedLineSchema] = Field(default_factory=list)
+    mistakes_summary: str
+    preserves_topic: bool = Field(default=True)
+    topic_drift_reason: str = Field(default="")
 
 
 class CleanCodeResultSchema(BaseModel):
-    clean_code: str = Field(
-        description="Complete, immediately runnable code with zero markdown fences, zero truncation, and human contest idioms.",
-    )
-    why_it_changed: list[str] = Field(
-        min_length=3,
-        max_length=4,
-        description="3-4 concise technical bullet points explaining structural/idiomatic changes and correctness.",
-    )
+    clean_code: str
+    why_it_changed: list[str] = Field(min_length=3, max_length=4)
 
 
 class SampleTestSchema(BaseModel):
-    input: str = Field(description="Raw stdin test input string.")
-    expected_output: str = Field(description="Expected stdout output string.")
+    input: str
+    expected_output: str
 
 
 class ProblemContractSchema(BaseModel):
-    title: str = Field(description="Short problem title.")
-    extracted_text: str = Field(
-        description="Clean plain-text summary/transcription of the problem statement and constraints.",
-    )
-    problem_summary: str = Field(
-        description="1-3 sentence immutable task specification to prevent topic drift.",
-    )
-    input_format: str = Field(description="Exact stdin input layout.")
-    output_format: str = Field(description="Exact stdout output layout.")
-    constraints: str = Field(description="Input bounds and modulo/precision constraints.")
-    expected_complexity: str = Field(description="Required asymptotic time and space complexity.")
-    core_algorithm: str = Field(description="Expected algorithmic approach (e.g., Kadane O(N), Dijkstra, DP).")
-    edge_cases: list[str] = Field(
-        default_factory=list,
-        description="Up to 5 critical boundary/edge cases.",
-    )
-    sample_tests: list[SampleTestSchema] = Field(
-        default_factory=list,
-        description="Sample input/output pairs explicitly given in the problem (empty if none).",
-    )
-    adversarial_inputs: list[str] = Field(
-        default_factory=list,
-        description="3-5 valid stdin test inputs covering basic, boundary, negative/zero, and tricky cases.",
-    )
+    title: str
+    extracted_text: str
+    problem_summary: str
+    input_format: str
+    output_format: str
+    constraints: str
+    expected_complexity: str
+    core_algorithm: str
+    edge_cases: list[str] = Field(default_factory=list)
+    sample_tests: list[SampleTestSchema] = Field(default_factory=list)
+    adversarial_inputs: list[str] = Field(default_factory=list)
 
 
 def get_key_path() -> Path:
@@ -242,80 +238,84 @@ def inspect_key_status() -> dict[str, Any]:
     return {"key_found": True, "key_valid": True, "key_error": "", "auth_mode": "key_file"}
 
 
-def _build_thinking_config(model_name: str, level: str) -> types.ThinkingConfig | None:
-    """Apply thinking_level for Gemini 3/4 models so reasoning doesn't exhaust output tokens."""
-    if model_name.startswith("gemini-3") or model_name.startswith("gemini-4"):
-        return types.ThinkingConfig(thinking_level=level)
-    return None
+def get_available_models() -> list[dict[str, Any]]:
+    """Return the approved Vertex AI model options for UI display and selection."""
+    return [dict(item) for item in MODEL_CATALOG]
 
 
-def probe_vertex_connection() -> dict[str, Any]:
-    """Perform a lightweight live ping against the configured Vertex AI model."""
-    t0 = time.monotonic()
-    try:
-        client, model_name, location = _build_client_for_location()
-        probe_cfg = types.GenerateContentConfig(
-            temperature=0.0,
-            max_output_tokens=2048,
-            thinking_config=_build_thinking_config(model_name, "LOW"),
-        )
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents="Reply with OK",
-                config=probe_cfg,
-            )
-        except Exception as exc:
-            if location != GLOBAL_LOCATION and _is_not_found_error(exc):
-                location = GLOBAL_LOCATION
-                client, model_name, _ = _build_client_for_location(GLOBAL_LOCATION)
-                resp = client.models.generate_content(
-                    model=model_name,
-                    contents="Reply with OK",
-                    config=probe_cfg,
-                )
-            elif "thinking" in str(exc).lower():
-                probe_cfg.thinking_config = None
-                resp = client.models.generate_content(
-                    model=model_name,
-                    contents="Reply with OK",
-                    config=probe_cfg,
-                )
-            else:
-                raise
-        _validate_response_finish_reason(resp)
-        return {
-            "api_ok": True,
-            "location": location,
-            "model": model_name,
-            "latency_ms": round((time.monotonic() - t0) * 1000),
-            "error": "",
-        }
-    except MissingVertexKeyError as exc:
-        return {"api_ok": False, "latency_ms": round((time.monotonic() - t0) * 1000), "error": str(exc)}
-    except Exception as exc:
-        mapped = _translate_vertex_exception(exc, get_runtime_config()["model_name"], get_runtime_config()["location"])
-        return {"api_ok": False, "latency_ms": round((time.monotonic() - t0) * 1000), "error": str(mapped)}
+def normalize_model_choice(model_name: str | None = None) -> tuple[str, str]:
+    """Validate and resolve `(model_id, location)` against catalog or configured env default."""
+    cfg = get_runtime_config()
+    chosen = (model_name or "").strip() or cfg["model_name"]
+    meta = _MODEL_BY_ID.get(chosen)
+    if meta:
+        return meta["id"], meta["location"]
+    if chosen == cfg["model_name"]:
+        return chosen, cfg["location"]
+    raise ValueError(
+        f"Unsupported model '{chosen}'. Allowed models: {', '.join(m['id'] for m in MODEL_CATALOG)}."
+    )
+
+
+def normalize_thinking_level(level: str | None = None) -> str:
+    """Normalize thinking effort level to LOW, MEDIUM, or HIGH."""
+    raw = (level or "").strip().upper()
+    if not raw:
+        return get_runtime_thinking_default()
+    if raw not in VALID_THINKING_LEVELS:
+        raise ValueError(f"Unsupported thinking level '{level}'. Choose LOW, MEDIUM, or HIGH.")
+    return raw
+
+
+def get_runtime_thinking_default() -> str:
+    load_dotenv(BACKEND_DIR / ".env", override=False)
+    env_lvl = (os.getenv("GENERATION_THINKING_LEVEL") or DEFAULT_THINKING_LEVEL).strip().upper()
+    return env_lvl if env_lvl in VALID_THINKING_LEVELS else DEFAULT_THINKING_LEVEL
 
 
 def get_runtime_config() -> dict[str, str]:
-    """Return active Vertex AI location and model name from environment defaults."""
+    """Return active Vertex AI location and default model name from environment defaults."""
     load_dotenv(BACKEND_DIR / ".env", override=False)
     model_name = (os.getenv("MODEL_NAME") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
     env_location = (os.getenv("GOOGLE_CLOUD_LOCATION") or "").strip()
     if env_location:
         location = env_location
+    elif model_name in _MODEL_BY_ID:
+        location = _MODEL_BY_ID[model_name]["location"]
     elif model_name.startswith("gemini-3") or model_name.startswith("gemini-4"):
         location = GLOBAL_LOCATION
     else:
         location = DEFAULT_LOCATION
-    return {"location": location, "model_name": model_name}
+    return {
+        "location": location,
+        "model_name": model_name,
+        "thinking_level": get_runtime_thinking_default(),
+    }
 
 
-def _build_client_for_location(location_override: str | None = None) -> tuple[genai.Client, str, str]:
+def _build_thinking_config(model_name: str, level: str) -> types.ThinkingConfig | None:
+    """Apply thinking_level for Gemini 3/4 models so reasoning budget matches user choice."""
+    if model_name.startswith("gemini-3") or model_name.startswith("gemini-4"):
+        return types.ThinkingConfig(thinking_level=level)
+    return None
+
+
+def _build_client_for_location(
+    location_override: str | None = None,
+    model_override: str | None = None,
+) -> tuple[genai.Client, str, str]:
     """Build a fresh Vertex AI genai.Client via service-account JSON or Cloud Run ADC."""
     cfg = get_runtime_config()
-    location = location_override or cfg["location"]
+    model_name = (model_override or cfg["model_name"]).strip() or cfg["model_name"]
+    if location_override:
+        location = location_override
+    elif model_name in _MODEL_BY_ID:
+        location = _MODEL_BY_ID[model_name]["location"]
+    elif model_name.startswith("gemini-3") or model_name.startswith("gemini-4"):
+        location = GLOBAL_LOCATION
+    else:
+        location = cfg["location"]
+
     env_project = (os.getenv("GOOGLE_CLOUD_PROJECT") or "").strip()
     key_path = get_key_path()
     raw_env_json = (os.getenv("VERTEX_SERVICE_ACCOUNT_JSON") or "").strip()
@@ -371,7 +371,57 @@ def _build_client_for_location(location_override: str | None = None) -> tuple[ge
     except Exception as exc:
         raise VertexClientError(f"Failed to initialize Vertex AI client: {exc}") from exc
 
-    return client, cfg["model_name"], location
+    return client, model_name, location
+
+
+def probe_vertex_connection(model_name: str | None = None) -> dict[str, Any]:
+    """Perform a lightweight live ping against the configured or chosen Vertex AI model."""
+    t0 = time.monotonic()
+    resolved_model, resolved_loc = normalize_model_choice(model_name)
+    try:
+        client, active_model, location = _build_client_for_location(resolved_loc, resolved_model)
+        probe_cfg = types.GenerateContentConfig(
+            temperature=0.0,
+            max_output_tokens=512,
+            thinking_config=_build_thinking_config(active_model, "LOW"),
+        )
+        try:
+            resp = client.models.generate_content(
+                model=active_model,
+                contents="Reply with OK",
+                config=probe_cfg,
+            )
+        except Exception as exc:
+            if location != GLOBAL_LOCATION and _is_not_found_error(exc):
+                location = GLOBAL_LOCATION
+                client, active_model, _ = _build_client_for_location(GLOBAL_LOCATION, active_model)
+                resp = client.models.generate_content(
+                    model=active_model,
+                    contents="Reply with OK",
+                    config=probe_cfg,
+                )
+            elif "thinking" in str(exc).lower():
+                probe_cfg.thinking_config = None
+                resp = client.models.generate_content(
+                    model=active_model,
+                    contents="Reply with OK",
+                    config=probe_cfg,
+                )
+            else:
+                raise
+        _validate_response_finish_reason(resp)
+        return {
+            "api_ok": True,
+            "location": location,
+            "model": active_model,
+            "latency_ms": round((time.monotonic() - t0) * 1000),
+            "error": "",
+        }
+    except MissingVertexKeyError as exc:
+        return {"api_ok": False, "latency_ms": round((time.monotonic() - t0) * 1000), "error": str(exc)}
+    except Exception as exc:
+        mapped = _translate_vertex_exception(exc, resolved_model, resolved_loc)
+        return {"api_ok": False, "latency_ms": round((time.monotonic() - t0) * 1000), "error": str(mapped)}
 
 
 def _build_contents_with_attachment(
@@ -484,6 +534,53 @@ def _parse_structured_response(response: Any, schema_cls: type[BaseModel]) -> di
         return schema_cls.model_validate_json(recovered).model_dump()
 
 
+def _record_usage(
+    response: Any,
+    model_name: str,
+    thinking_level: str,
+    usage_collector: list[dict[str, Any]] | None,
+) -> None:
+    if usage_collector is None:
+        return
+    meta = getattr(response, "usage_metadata", None)
+    in_tok = int(getattr(meta, "prompt_token_count", 0) or 0)
+    think_tok = int(getattr(meta, "thoughts_token_count", 0) or 0)
+    out_tok = int(getattr(meta, "candidates_token_count", 0) or 0)
+    cached_tok = int(getattr(meta, "cached_content_token_count", 0) or 0)
+
+    rates = _MODEL_BY_ID.get(model_name) or _MODEL_BY_ID[DEFAULT_MODEL]
+    billable_in = max(0, in_tok - cached_tok)
+    est_cost = (
+        (billable_in * rates["input_per_1m"] / 1_000_000.0)
+        + (cached_tok * rates["input_per_1m"] * 0.05 / 1_000_000.0)
+        + ((out_tok + think_tok) * rates["output_per_1m"] / 1_000_000.0)
+    )
+    usage_collector.append(
+        {
+            "model": model_name,
+            "thinking_level": thinking_level,
+            "input_tokens": in_tok,
+            "thinking_tokens": think_tok,
+            "output_tokens": out_tok,
+            "cached_tokens": cached_tok,
+            "estimated_cost_usd": round(est_cost, 6),
+        }
+    )
+
+
+def summarize_usage(records: list[dict[str, Any]] | None, cache_hit: bool = False) -> dict[str, Any]:
+    """Aggregate per-call Vertex token & cost telemetry for pipeline results."""
+    items = records or []
+    return {
+        "api_calls": len(items),
+        "cache_hit": cache_hit,
+        "input_tokens": sum(r.get("input_tokens", 0) for r in items),
+        "thinking_tokens": sum(r.get("thinking_tokens", 0) for r in items),
+        "output_tokens": sum(r.get("output_tokens", 0) for r in items),
+        "estimated_cost_usd": round(sum(r.get("estimated_cost_usd", 0.0) for r in items), 6),
+    }
+
+
 def _is_not_found_error(exc: Exception) -> bool:
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     msg = str(exc).upper()
@@ -496,19 +593,9 @@ def _is_transient_error(exc: Exception) -> bool:
     if code in (429, 500, 502, 503, 504):
         return True
     transient_tokens = (
-        "429",
-        "500",
-        "502",
-        "503",
-        "504",
-        "RESOURCE_EXHAUSTED",
-        "UNAVAILABLE",
-        "DEADLINE_EXCEEDED",
-        "INTERNAL",
-        "TIMED OUT",
-        "TIMEOUT",
-        "CONNECTIONRESET",
-        "CONNECTIONABORTED",
+        "429", "500", "502", "503", "504",
+        "RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE_EXCEEDED",
+        "INTERNAL", "TIMED OUT", "TIMEOUT", "CONNECTIONRESET", "CONNECTIONABORTED",
     )
     return any(tok in msg for tok in transient_tokens)
 
@@ -524,7 +611,7 @@ def _translate_vertex_exception(exc: Exception, model_name: str, location: str) 
 
     if code in (401, 403) or any(t in upper for t in ("PERMISSION_DENIED", "UNAUTHENTICATED", "INVALID_GRANT", "INVALID JWT")):
         return VertexAuthError(
-            f"Vertex AI authentication/permission error ({code or 'AUTH'}). Ensure your service account in backend/vertex-api-key.json has the 'Vertex AI User' role and valid credentials. Details: {msg[:260]}"
+            f"Vertex AI authentication/permission error ({code or 'AUTH'}). Ensure your service account in backend/vertex-api-key.json has the 'Vertex AI User' role. Details: {msg[:260]}"
         )
     if code == 429 or "RESOURCE_EXHAUSTED" in upper or "QUOTA" in upper:
         return VertexQuotaError(
@@ -532,7 +619,7 @@ def _translate_vertex_exception(exc: Exception, model_name: str, location: str) 
         )
     if _is_not_found_error(exc):
         return VertexModelError(
-            f"Model '{model_name}' was not found or is unavailable in location '{location}'. For gemini-4-hydrogen, use GOOGLE_CLOUD_LOCATION=global in backend/.env. Details: {msg[:220]}"
+            f"Model '{model_name}' was not found or is unavailable in location '{location}'. Details: {msg[:220]}"
         )
     if isinstance(exc, (ValidationError, json.JSONDecodeError)):
         return VertexClientError(
@@ -547,56 +634,79 @@ def _generate_with_location_fallback(
     contents: str | list[Any],
     config: types.GenerateContentConfig,
     schema_cls: type[BaseModel],
+    model_name: str | None = None,
+    thinking_level: str = DEFAULT_THINKING_LEVEL,
+    usage_collector: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Run stateless generate_content with global fallback, thinking fallback, and transient retries."""
-    client, model_name, location = _build_client_for_location()
-    active_location = location
+    """Run stateless generate_content with location/thinking fallbacks and token telemetry."""
+    resolved_model, resolved_loc = normalize_model_choice(model_name)
+    client, active_model, active_location = _build_client_for_location(resolved_loc, resolved_model)
+    active_level = thinking_level
     last_exc: Exception | None = None
 
     for retry_idx in range(3):
         try:
             response = client.models.generate_content(
-                model=model_name,
+                model=active_model,
                 contents=contents,
                 config=config,
             )
-            return _parse_structured_response(response, schema_cls)
+            parsed = _parse_structured_response(response, schema_cls)
+            _record_usage(response, active_model, active_level, usage_collector)
+            return parsed
         except Exception as exc:
             last_exc = exc
-            # Fallback to global endpoint once if regional endpoint does not host model
             if active_location != GLOBAL_LOCATION and _is_not_found_error(exc):
                 active_location = GLOBAL_LOCATION
-                client, model_name, _ = _build_client_for_location(GLOBAL_LOCATION)
+                client, active_model, _ = _build_client_for_location(GLOBAL_LOCATION, active_model)
                 continue
 
-            # If thinking_level is unsupported by a custom model, clear it and retry immediately
             if getattr(config, "thinking_config", None) is not None and "thinking" in str(exc).lower():
                 config.thinking_config = None
                 continue
 
-            # If output truncated from excess thinking, downgrade thinking level to LOW and retry
             if isinstance(exc, VertexTruncationError) and retry_idx < 2:
-                if model_name.startswith("gemini-3") or model_name.startswith("gemini-4"):
-                    config.thinking_config = types.ThinkingConfig(thinking_level="LOW")
+                active_level = "LOW"
+                config.thinking_config = _build_thinking_config(active_model, "LOW")
                 config.max_output_tokens = MAX_OUTPUT_TOKENS
                 continue
 
-            # Retry transient 429/503/network or rare schema hiccups with short backoff
             is_schema_hiccup = isinstance(exc, (ValidationError, json.JSONDecodeError))
             if retry_idx < 2 and (_is_transient_error(exc) or is_schema_hiccup):
                 time.sleep(1.0 * (retry_idx + 1))
                 continue
 
-            raise _translate_vertex_exception(exc, model_name, active_location) from exc
+            raise _translate_vertex_exception(exc, active_model, active_location) from exc
 
-    raise _translate_vertex_exception(last_exc or RuntimeError("Unknown error"), model_name, active_location)
+    raise _translate_vertex_exception(last_exc or RuntimeError("Unknown error"), active_model, active_location)
 
 
 def _format_numbered_code(code: str) -> str:
-    """Prefix each source line with its 1-based line number for accurate line flagging."""
-    lines = code.splitlines() or [""]
+    """Prefix each source line with its 1-based line number while stripping trailing line whitespace."""
+    lines = [ln.rstrip() for ln in code.splitlines()] or [""]
     width = len(str(len(lines)))
     return "\n".join(f"{idx:>{width}} | {line}" for idx, line in enumerate(lines, start=1))
+
+
+def _compact_json(data: Any) -> str:
+    """Compact JSON serialization without indent whitespace to reduce billed input tokens."""
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+
+
+def _compact_source_whitespace(code: str) -> str:
+    """Trim trailing line spaces and collapse consecutive empty lines to save prompt input tokens."""
+    out: list[str] = []
+    prev_blank = False
+    for raw in code.splitlines():
+        stripped = raw.rstrip()
+        if not stripped:
+            if not prev_blank:
+                out.append("")
+            prev_blank = True
+        else:
+            out.append(stripped)
+            prev_blank = False
+    return "\n".join(out).strip()
 
 
 def _strip_markdown_fences(text: str) -> str:
@@ -622,42 +732,71 @@ def _clamp_score(value: Any) -> int:
         return 0
 
 
+def _clean_code_token_budget(thinking_level: str) -> int:
+    if thinking_level == "LOW":
+        return 16384
+    if thinking_level == "MEDIUM":
+        return 32768
+    return MAX_OUTPUT_TOKENS
+
+
+def _extract_clean_code_payload(result: dict[str, Any], language: str) -> dict[str, Any]:
+    clean_code = compact_code_formatting(
+        _strip_markdown_fences(str(result.get("clean_code") or "")),
+        language,
+    )
+    bullets = [str(b).strip() for b in (result.get("why_it_changed") or []) if str(b).strip()]
+    return {"clean_code": clean_code, "why_it_changed": bullets[:4]}
+
+
 def extract_problem_contract(
     problem_statement: str = "",
     question_attachment: dict[str, Any] | None = None,
     original_code: str = "",
+    model_name: str | None = None,
+    thinking_level: str | None = None,
+    usage_collector: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Lock problem specification, constraints, sample tests, and adversarial inputs."""
-    problem_block = problem_statement.strip() if problem_statement and problem_statement.strip() else "(None pasted; check uploaded file or infer strictly from the original submission.)"
-    code_block = original_code.strip() if original_code and original_code.strip() else "(Not provided — synthesize contract purely from the question.)"
+    resolved_model, _ = normalize_model_choice(model_name)
+    # Cap contract extraction at MEDIUM (LOW by default) to minimize reasoning token billing
+    req_level = normalize_thinking_level(thinking_level)
+    contract_level = "LOW" if req_level == "LOW" else "MEDIUM"
 
-    prompt = f"""Extract an exact, immutable competitive programming specification ("Problem Contract") from the problem statement, uploaded file (if attached), and/or submitted code.
+    problem_block = problem_statement.strip() if problem_statement and problem_statement.strip() else "(None pasted; check uploaded file or infer from code.)"
+    code_block = _compact_source_whitespace(original_code) if original_code and original_code.strip() else "(Not provided.)"
 
-Goals:
-1. Prevent topic diversion: lock the exact mathematical/algorithmic task, input/output format, constraints, expected complexity, and critical edge cases.
-2. Transcribe any uploaded PDF/image question cleanly into `extracted_text` (or clean summary if text was already pasted).
-3. Extract explicit sample tests (`sample_tests`) if present in the question.
-4. Generate 3–5 concrete, valid stdin strings in `adversarial_inputs` matching the exact stdin format (covering normal, small/1-element, negative/zero, and edge cases) so an automated test runner can compare original vs rewritten code. If the code does not read stdin at all, return an empty list for `adversarial_inputs`.
+    prompt = f"""Extract a concise, immutable competitive programming specification ("Problem Contract") from the problem statement, uploaded file, and/or code.
+1. Lock exact task, I/O format, constraints, expected complexity, core algorithm, and <=5 critical edge cases.
+2. Transcribe any PDF/image question cleanly into `extracted_text`.
+3. Extract explicit sample tests (`sample_tests`) if present.
+4. Generate 3-5 valid `adversarial_inputs` (stdin strings) covering normal, minimal, negative/zero, and corner cases (or empty list if no stdin).
 
-Problem Statement Text:
+Problem Statement:
 {problem_block}
 
-Submitted Reference Code (if any):
+Code:
 {code_block}
 """
 
     contents = _build_contents_with_attachment(prompt, question_attachment)
-    model_name = get_runtime_config()["model_name"]
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=ProblemContractSchema,
         temperature=0.1,
-        max_output_tokens=MAX_OUTPUT_TOKENS,
-        thinking_config=_build_thinking_config(model_name, "LOW"),
+        max_output_tokens=4096 if contract_level == "LOW" else 8192,
+        thinking_config=_build_thinking_config(resolved_model, contract_level),
     )
 
     try:
-        result = _generate_with_location_fallback(contents, config, ProblemContractSchema)
+        result = _generate_with_location_fallback(
+            contents,
+            config,
+            ProblemContractSchema,
+            model_name=resolved_model,
+            thinking_level=contract_level,
+            usage_collector=usage_collector,
+        )
     except (MissingVertexKeyError, VertexClientError):
         raise
     except Exception as exc:
@@ -679,52 +818,48 @@ def audit_code(
     problem_statement: str = "",
     problem_contract: dict[str, Any] | None = None,
     question_attachment: dict[str, Any] | None = None,
+    model_name: str | None = None,
+    thinking_level: str | None = None,
+    usage_collector: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run a strict, stateless forensic competitive-programming plagiarism and topic-alignment audit."""
+    resolved_model, _ = normalize_model_choice(model_name)
+    active_level = normalize_thinking_level(thinking_level)
+
     total_lines = max(1, len(code.splitlines()))
     numbered_code = _format_numbered_code(code)
     problem_block = problem_statement.strip() if problem_statement and problem_statement.strip() else "Not provided."
-    contract_block = json.dumps(problem_contract, indent=2) if problem_contract else "Not extracted."
+    contract_block = _compact_json(problem_contract) if problem_contract else "Not extracted."
 
-    prompt = f"""You are a strict AI code plagiarism detector and structural analyzer.
-
-Evaluate the submitted {language} code strictly for signs that it was generated by an LLM (ChatGPT, Claude, Gemini, Copilot) rather than written naturally by a human developer/competitive programmer.
-
-Look closely for:
-1. Textbook structure & boilerplate: redundant input validation, custom exception throws, excessive helper wrappers, formal docstrings, unused imports, overly defensive null/empty checks. (Note: on genuinely long 100+ line algorithms like segment trees or graph solvers, do NOT penalize normal helper structs/functions as boilerplate unless they contain defensive enterprise validation.)
-2. Logic predictability: hyper-canonical LLM phrasing, textbook step-by-step decomposition, over-engineered abstractions where compact inline logic is natural.
-3. Comment & naming tells: high comment-to-code ratio, "Step 1 / Initialize / Edge case / Time Complexity" comments, uniformly verbose multi-word enterprise identifiers instead of terse human names (like i, j, n, m, dp, ans, cur, l, r).
-4. Human realism: judge whether the flow, idioms, formatting, and compactness match genuine human-written code (100 = unmistakably human code, 0 = unmistakably synthetic AI output). Treat ChatGPT-style vertical blank-line paragraphing between short 1–3 line setup/loop steps and overly tidy textbook spacing as negative realism signals.
-5. Topic & Constraint Alignment: when a Problem Statement, uploaded question, or Problem Contract is present, set `preserves_topic=false` and explain in `topic_drift_reason` if the code solves a different problem, drops required I/O, or violates time/space bounds. Otherwise set `preserves_topic=true` and `topic_drift_reason=""`.
-
-Rules:
-- Be skeptical. If code looks suspiciously clean, pedagogical, or textbook-structured, score ai_score high.
-- Line numbers in `flagged_lines` MUST be exact 1-based line numbers from the numbered listing below (between 1 and {total_lines}). Flag 1 to 6 of the strongest offending lines when risk > 25 (empty list only if genuinely clean).
+    prompt = f"""Strict AI code plagiarism detector. Score {language} code for LLM tells (ChatGPT/Claude/Gemini/Copilot) vs natural human contest style.
+Check: (1) textbook boilerplate/defensive guards, (2) canonical LLM control flow, (3) verbose naming/tutorial comments, (4) human realism (100=human, 0=AI; penalize tidy vertical paragraph spacing), (5) preserves_topic vs problem/contract.
+Output flagged_lines using exact 1..{total_lines} line numbers (1-6 strongest lines if risk>25).
 
 Language: {language}
-Problem Statement:
-{problem_block}
-
-Locked Problem Contract:
-{contract_block}
-
-Numbered Code to Audit:
+Problem: {problem_block}
+Contract: {contract_block}
+Code:
 {numbered_code}
 """
 
-    # Only attach multimodal binary if contract wasn't already extracted from it
     contents = prompt if problem_contract else _build_contents_with_attachment(prompt, question_attachment)
-    model_name = get_runtime_config()["model_name"]
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=AuditResultSchema,
         temperature=0.1,
-        max_output_tokens=MAX_OUTPUT_TOKENS,
-        thinking_config=_build_thinking_config(model_name, "LOW"),
+        max_output_tokens=4096 if active_level != "HIGH" else 8192,
+        thinking_config=_build_thinking_config(resolved_model, active_level),
     )
 
     try:
-        result = _generate_with_location_fallback(contents, config, AuditResultSchema)
+        result = _generate_with_location_fallback(
+            contents,
+            config,
+            AuditResultSchema,
+            model_name=resolved_model,
+            thinking_level=active_level,
+            usage_collector=usage_collector,
+        )
     except (MissingVertexKeyError, VertexClientError):
         raise
     except Exception as exc:
@@ -770,88 +905,73 @@ def generate_clean_code(
     problem_contract: dict[str, Any] | None = None,
     equivalence_feedback: str | None = None,
     retry_better: bool = False,
+    model_name: str | None = None,
+    thinking_level: str | None = None,
+    usage_collector: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Rewrite submission into a complete, compact, human-idiomatic teaching version."""
+    """Rewrite submission into a complete, compact, human-idiomatic version."""
+    resolved_model, _ = normalize_model_choice(model_name)
+    active_level = normalize_thinking_level(thinking_level)
+
     problem_block = problem_statement.strip() if problem_statement and problem_statement.strip() else "Not provided."
-    contract_block = json.dumps(problem_contract, indent=2) if problem_contract else "Follow original submission semantics strictly."
-    feedback_json = json.dumps(audit_feedback, indent=2)
+    contract_block = _compact_json(problem_contract) if problem_contract else "Follow original submission semantics strictly."
+    feedback_json = _compact_json(audit_feedback)
+    compact_orig = _compact_source_whitespace(original_code)
 
     retry_block = ""
     if attempt_number > 1 or retry_better:
-        equiv_note = (
-            f"\nCRITICAL LOGIC / RUNTIME FAILURE TO FIX FIRST:\n{equivalence_feedback}\n"
-            if equivalence_feedback
-            else ""
-        )
-        better_note = (
-            "\nQUALITY UPGRADE MODE: The judge requested an EVEN BETTER, cleaner, lower-risk human contest solution than all previous attempts. Choose a fresh, more natural algorithm phrasing/control-flow while staying 100% equivalent.\n"
-            if retry_better
-            else ""
-        )
+        equiv_note = f"\nFIX FAILURE FIRST:\n{equivalence_feedback}\n" if equivalence_feedback else ""
+        better_note = "\nQUALITY UPGRADE: Choose a fresher, even cleaner human contest structure.\n" if retry_better else ""
+        compact_prev = _compact_source_whitespace(previous_attempt) if previous_attempt else "(none)"
         retry_block = f"""
-RETRY DIRECTIVE (Attempt {attempt_number}):
-Your previous rewrite needs improvement or failed the verification/style target.
-Previous Attempt Code:
-{previous_attempt or "(none)"}
-
-Feedback / Why Previous Attempt Needs Improvement (MUST ADDRESS):
-{previous_mistakes or "(no summary provided)"}
-{equiv_note}{better_note}
-Change structure/idioms relative to BOTH the original submission and prior attempts WITHOUT ever violating the Locked Problem Contract or I/O semantics!
+RETRY (Attempt {attempt_number}):
+Prior Attempt:
+{compact_prev}
+Issues: {previous_mistakes or "(none)"}
+{equiv_note}{better_note}Change control-flow/idioms vs original and prior attempt while keeping exact I/O semantics!
 """
 
-    prompt = f"""You are an expert code refactoring engine rewriting AI-like code into a clean, plagiarism-free, compact human-idiomatic implementation.
-
-NON-NEGOTIABLE RULES:
-1. TOPIC LOCK — ZERO DIVERSION: Strictly preserve exact I/O behavior, edge cases, and asymptotic time/space complexity specified in the Locked Problem Contract and original code. Never alter the algorithm's output semantics.
-2. COMPLETE CODE — ZERO TRUNCATION: Even for long 150–400+ line solutions, output the ENTIRE runnable file with all structs, helpers, imports, and `main()`/I/O. NEVER emit `// ... rest of code` or omit functions.
-3. STRUCTURAL REDESIGN (NOT RENAMING): Change actual control flow, data-structure expression, and language idioms — NEVER merely rename variables. Inline single-use wrappers, swap verbose conditionals for idiomatic patterns, and avoid oscillating back to prior attempt structures.
-4. STRIP AI TELLS: Remove ALL verbose LLM comments, docstrings, "Step 1 / Complexity" banners, type-annotation bloat, and defensive boilerplate (`isinstance`, `raise ValueError`, redundant null/empty checks, try/catch).
-5. COMPACT HUMAN FORMATTING: ZERO blank lines inside functions, loops, or conditionals; use 2-space indentation; use crisp human identifiers (`n`, `m`, `dp`, `ans`, `cur`, `l`, `r`, `adj`); in C/C++/Java/JS use tight spacing (`for(int i=0;i<n;i++)`, `if(cur<0)`, `cin>>x;`, `long long s=0,mn=0,ans=LLONG_MIN;`).
-6. Output raw, immediately runnable {language} code in `clean_code` with NO markdown fences (no ```).
-7. Output 3–4 concise summary bullet points in `why_it_changed` describing the structural rewrites.
+    prompt = f"""Rewrite {language} code into a complete, compact, plagiarism-free human contest implementation.
+RULES:
+1. ZERO TOPIC DRIFT: preserve exact I/O, edge cases, and complexity from Contract/original code.
+2. COMPLETE FILE: no omissions or placeholders (`// ...`).
+3. STRUCTURAL REDESIGN: change control-flow & language idioms (never just rename variables).
+4. STRIP AI TELLS: remove LLM comments, docstrings, Step banners, typing bloat, redundant defensive guards/try-catch.
+5. COMPACT STYLE: zero blank lines inside blocks, 2-space indent, short natural names (`n`, `m`, `dp`, `ans`, `cur`, `l`, `r`), tight spacing (`for(int i=0;i<n;i++)`, `cin>>x;`).
+6. Raw code in `clean_code` (no ```), plus 3-4 bullets in `why_it_changed`.
 
 Language: {language}
-Problem Statement:
-{problem_block}
-
-Locked Problem Contract:
-{contract_block}
-
-Latest Audit Feedback to Address:
-{feedback_json}
-{retry_block}
-Original Source Code:
-{original_code}
+Problem: {problem_block}
+Contract: {contract_block}
+Audit: {feedback_json}{retry_block}
+Original Code:
+{compact_orig}
 """
 
     temperature = 0.35 if (attempt_number == 1 and not retry_better) else 0.55
-    model_name = get_runtime_config()["model_name"]
-    gen_level = (os.getenv("GENERATION_THINKING_LEVEL") or ("LOW" if os.getenv("K_SERVICE") else "MEDIUM")).strip().upper()
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=CleanCodeResultSchema,
         temperature=temperature,
-        max_output_tokens=MAX_OUTPUT_TOKENS,
-        thinking_config=_build_thinking_config(model_name, gen_level),
+        max_output_tokens=_clean_code_token_budget(active_level),
+        thinking_config=_build_thinking_config(resolved_model, active_level),
     )
 
     try:
-        result = _generate_with_location_fallback(prompt, config, CleanCodeResultSchema)
+        result = _generate_with_location_fallback(
+            prompt,
+            config,
+            CleanCodeResultSchema,
+            model_name=resolved_model,
+            thinking_level=active_level,
+            usage_collector=usage_collector,
+        )
     except (MissingVertexKeyError, VertexClientError):
         raise
     except Exception as exc:
         raise VertexClientError(f"Vertex AI generate_clean_code failed: {exc}") from exc
 
-    clean_code = compact_code_formatting(
-        _strip_markdown_fences(str(result.get("clean_code") or "")),
-        language,
-    )
-    bullets = [str(b).strip() for b in (result.get("why_it_changed") or []) if str(b).strip()]
-    return {
-        "clean_code": clean_code,
-        "why_it_changed": bullets[:4],
-    }
+    return _extract_clean_code_payload(result, language)
 
 
 def solve_from_question(
@@ -864,77 +984,68 @@ def solve_from_question(
     equivalence_feedback: str | None = None,
     question_attachment: dict[str, Any] | None = None,
     retry_better: bool = False,
+    model_name: str | None = None,
+    thinking_level: str | None = None,
+    usage_collector: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Synthesize a complete, compact, plagiarism-free human-idiomatic solution directly from a question."""
-    problem_block = problem_statement.strip() if problem_statement and problem_statement.strip() else problem_contract.get("extracted_text", "")
-    contract_block = json.dumps(problem_contract, indent=2)
+    """Synthesize a complete, compact, plagiarism-free human-idiomatic solution from a question."""
+    resolved_model, _ = normalize_model_choice(model_name)
+    active_level = normalize_thinking_level(thinking_level)
+
+    extracted_txt = str((problem_contract or {}).get("extracted_text") or "").strip()
+    problem_block = problem_statement.strip() if problem_statement and problem_statement.strip() else extracted_txt
+    contract_block = _compact_json(problem_contract)
 
     retry_block = ""
     if attempt_number > 1 or retry_better:
-        equiv_note = (
-            f"\nCRITICAL SAMPLE TEST / LOGIC FAILURE TO FIX FIRST:\n{equivalence_feedback}\n"
-            if equivalence_feedback
-            else ""
-        )
-        better_note = (
-            "\nQUALITY UPGRADE MODE: The judge requested an EVEN BETTER, cleaner, lower-risk human contest solution than prior attempts while keeping 100% sample-test correctness.\n"
-            if retry_better
-            else ""
-        )
+        equiv_note = f"\nFIX SAMPLE/LOGIC FAILURE:\n{equivalence_feedback}\n" if equivalence_feedback else ""
+        better_note = "\nQUALITY UPGRADE: Write an even cleaner, lower-risk contest solution passing all samples.\n" if retry_better else ""
+        compact_prev = _compact_source_whitespace(previous_attempt) if previous_attempt else "(none)"
         retry_block = f"""
-RETRY DIRECTIVE (Attempt {attempt_number}):
-Previous Attempt Code:
-{previous_attempt or "(none)"}
-
-Feedback / Why Previous Attempt Needs Improvement:
-{previous_mistakes or "(no summary provided)"}
-{equiv_note}{better_note}
-Rewrite using a fresh human-idiomatic contest structure while passing EVERY sample test and constraint!
+RETRY (Attempt {attempt_number}):
+Prior Attempt:
+{compact_prev}
+Feedback: {previous_mistakes or "(none)"}
+{equiv_note}{better_note}Use a fresh human-idiomatic approach passing every sample test.
 """
 
-    prompt = f"""You are an International Master competitive programmer writing a complete, clean, plagiarism-free, human-idiomatic {language} solution directly from the problem statement.
-
-NON-NEGOTIABLE RULES:
-1. COMPLETE RUNNABLE FULL PROGRAM: Include all headers/imports, fast I/O, helper functions/structs if needed, and `main()` / stdin-stdout reading & printing. ZERO omissions or placeholders.
-2. STRICTLY MATCH PROBLEM CONTRACT: Handle every constraint, modular arithmetic, data type (`long long` / 64-bit if overflow is possible), edge case, and exact output formatting.
-3. HUMAN CONTEST IDIOMS (LOW AI RISK): Write crisp, natural competitive-programming code (e.g., `n`, `m`, `dp`, `ans`, `cur`, `l`, `r`, `g`). Zero docstrings, zero tutorial comments, zero `Step 1` annotations, zero defensive `isinstance`/`raise ValueError` boilerplate.
-4. COMPACT FORMATTING: ZERO blank lines inside functions, loops, or conditionals; 2-space indentation; tight contest spacing in C/C++/Java/JS (`for(int i=0;i<n;i++)`, `cin>>x;`, `long long ans=0;`).
-5. Output raw {language} code in `clean_code` with NO markdown fences, plus 3–4 concise teaching bullets in `why_it_changed` explaining the algorithm, complexity, and edge cases handled.
+    prompt = f"""Competitive programmer task: write a complete, compact, plagiarism-free human-idiomatic {language} solution.
+RULES:
+1. COMPLETE RUNNABLE PROGRAM: all imports/headers, fast I/O, helpers, `main()`. Zero placeholders.
+2. STRICT CONTRACT MATCH: handle all bounds, 64-bit overflow, edge cases, exact output format.
+3. HUMAN CONTEST STYLE: concise natural vars (`n`, `m`, `dp`, `ans`, `cur`, `l`, `r`), zero docstrings/comments/defensive boilerplate.
+4. COMPACT FORMATTING: zero blank lines inside functions/loops/conditionals, 2-space indent, tight spacing.
+5. Raw {language} code in `clean_code` (no ```), plus 3-4 bullets in `why_it_changed`.
 
 Language: {language}
-Problem Statement:
-{problem_block}
-
-Locked Problem Contract:
-{contract_block}
-{retry_block}
+Problem: {problem_block}
+Contract: {contract_block}{retry_block}
 """
 
-    contents = _build_contents_with_attachment(prompt, question_attachment)
+    # Cost optimization: avoid re-uploading heavy binary PDF/images once problem_contract already extracted text
+    attach_for_call = None if extracted_txt else question_attachment
+    contents = _build_contents_with_attachment(prompt, attach_for_call)
     temperature = 0.3 if (attempt_number == 1 and not retry_better) else 0.5
-    model_name = get_runtime_config()["model_name"]
-    gen_level = (os.getenv("GENERATION_THINKING_LEVEL") or ("LOW" if os.getenv("K_SERVICE") else "MEDIUM")).strip().upper()
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=CleanCodeResultSchema,
         temperature=temperature,
-        max_output_tokens=MAX_OUTPUT_TOKENS,
-        thinking_config=_build_thinking_config(model_name, gen_level),
+        max_output_tokens=_clean_code_token_budget(active_level),
+        thinking_config=_build_thinking_config(resolved_model, active_level),
     )
 
     try:
-        result = _generate_with_location_fallback(contents, config, CleanCodeResultSchema)
+        result = _generate_with_location_fallback(
+            contents,
+            config,
+            CleanCodeResultSchema,
+            model_name=resolved_model,
+            thinking_level=active_level,
+            usage_collector=usage_collector,
+        )
     except (MissingVertexKeyError, VertexClientError):
         raise
     except Exception as exc:
         raise VertexClientError(f"Vertex AI solve_from_question failed: {exc}") from exc
 
-    clean_code = compact_code_formatting(
-        _strip_markdown_fences(str(result.get("clean_code") or "")),
-        language,
-    )
-    bullets = [str(b).strip() for b in (result.get("why_it_changed") or []) if str(b).strip()]
-    return {
-        "clean_code": clean_code,
-        "why_it_changed": bullets[:4],
-    }
+    return _extract_clean_code_payload(result, language)
