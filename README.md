@@ -23,6 +23,18 @@
 
 ---
 
+## Screenshots
+
+### 1. Hybrid Similarity Analysis & Sandboxed I/O Verification (`96% -> 18%`, `4/4 Matched`)
+
+![CodeRefactor AI Workbench and Sandbox Verification](docs/screenshots/workbench-sandbox-verification.png)
+
+### 2. Monaco Side-by-Side `DiffEditor` & Post-Refactor Risk Breakdown
+
+![Monaco Side-by-Side DiffEditor Comparison](docs/screenshots/monaco-diff-editor.png)
+
+---
+
 ## Tech Stack
 
 | Layer | Technologies |
@@ -38,13 +50,17 @@
 ## Project Structure
 
 ```text
-CodeRefactor-AI/
+Code-Similarity-Workbench/
 ├── .dockerignore
 ├── .env.example                  # Root environment variable template (scrubbed placeholders)
 ├── .gitignore
 ├── Dockerfile                    # Multi-stage Vite build + Python/Node/GCC/G++ Cloud Run image
 ├── LICENSE                       # MIT License
 ├── README.md
+├── docs/
+│   └── screenshots/
+│       ├── workbench-sandbox-verification.png
+│       └── monaco-diff-editor.png
 ├── backend/
 │   ├── .env.example              # Backend environment template with all supported variables
 │   ├── app.py                    # Flask API, SSE streaming pipelines, auth/admin/history routes, SPA host
