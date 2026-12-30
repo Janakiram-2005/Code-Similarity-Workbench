@@ -95,7 +95,7 @@ class AllowlistStoreError(Exception):
 def get_auth_config() -> dict[str, Any]:
     """Read auth, admin passcode, team-lock timeout, and persistence settings."""
     load_dotenv(BACKEND_DIR / ".env", override=False)
-    admin_email = (os.getenv("ADMIN_EMAIL") or "msjanakiram2005@gmail.com").strip().lower()
+    admin_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
     admin_passcode = (os.getenv("ADMIN_PASSCODE") or "").strip()
     google_client_id = (os.getenv("GOOGLE_CLIENT_ID") or "").strip()
     session_secret = (os.getenv("SESSION_SECRET") or "").strip() or _EPHEMERAL_SECRET
@@ -652,7 +652,7 @@ def consume_user_quota(email: str) -> None:
     """Increment and enforce per-friend daily request limit (admin is unlimited)."""
     cfg = get_auth_config()
     norm_email = email.strip().lower()
-    if norm_email == cfg["admin_email"] or norm_email == "local-admin@localhost":
+    if (cfg["admin_email"] and norm_email == cfg["admin_email"]) or norm_email == "local-admin@localhost":
         return
 
     with _STORE_LOCK:
@@ -737,7 +737,7 @@ def upsert_friend(email: str, name: str = "", daily_limit: int | None = None) ->
     if "@" not in norm_email or "." not in norm_email.split("@")[-1]:
         raise ValueError("Please enter a valid email address.")
     cfg = get_auth_config()
-    if norm_email == cfg["admin_email"]:
+    if cfg["admin_email"] and norm_email == cfg["admin_email"]:
         raise ValueError("Admin email already has permanent full access.")
 
     limit = max(1, min(1000, int(daily_limit or cfg["default_quota"])))

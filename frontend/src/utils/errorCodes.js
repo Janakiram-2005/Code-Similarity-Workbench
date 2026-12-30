@@ -1,5 +1,5 @@
 /**
- * Structured API error mapping for PlagRemover AI.
+ * Structured API error mapping for CodeRefactor AI.
  */
 
 export class ApiError extends Error {
@@ -17,8 +17,8 @@ const CODE_HINTS = {
   UNAUTHORIZED: "Your session timed out, was ended by Admin, or you are not signed in. Please sign in with Google.",
   AUTH_NOT_CONFIGURED: "GOOGLE_CLIENT_ID is not configured on this server.",
   AUTH_ERROR: "Google Sign-In verification failed. Please sign in again.",
-  ACCESS_DENIED: "Your Gmail account is not approved or is currently paused by the admin.",
-  TEAM_SESSION_ACTIVE: "Only one team rewriter session can run at a time. Wait for them to Sign Out, inactivity timeout, or ask the Admin to release it.",
+  ACCESS_DENIED: "Your Google account is not approved on the allowlist or is currently paused by the admin.",
+  TEAM_SESSION_ACTIVE: "Only one team workspace session can run at a time. Wait for them to Sign Out, inactivity timeout, or ask the Admin to release it.",
   ADMIN_FORBIDDEN: "Only the configured Admin Google account can access /admin.",
   ADMIN_PASSCODE_REQUIRED: "Enter the ADMIN_PASSCODE from backend/.env to unlock Admin access.",
   ADMIN_INVALID_PASSCODE: "Incorrect Admin passcode. Double-check ADMIN_PASSCODE in backend/.env.",

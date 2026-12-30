@@ -1175,7 +1175,7 @@ def _current_authenticated_user() -> tuple[dict[str, Any] | None, bool]:
     if _is_local_dev_bypass():
         cfg = get_auth_config()
         return {
-            "email": cfg["admin_email"],
+            "email": cfg["admin_email"] or "local-admin@localhost",
             "name": "Local Admin",
             "picture": "",
             "role": "admin",
@@ -2068,7 +2068,7 @@ def serve_frontend(subpath: str = "") -> Response | tuple[Response, int]:
         index_file = FRONTEND_DIST_DIR / "index.html"
         if index_file.is_file():
             return send_from_directory(FRONTEND_DIST_DIR, "index.html")
-    return jsonify({"message": "PlagRemover AI API server running. Run Vite frontend dev server or build frontend/dist."})
+    return jsonify({"message": "CodeRefactor AI API server running. Run Vite frontend dev server or build frontend/dist."})
 
 
 if __name__ == "__main__":

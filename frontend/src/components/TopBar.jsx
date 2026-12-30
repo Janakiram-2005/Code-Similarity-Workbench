@@ -80,7 +80,7 @@ export default function TopBar({
     : [
         { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", badge: "Low Cost" },
         { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", badge: "Balanced" },
-        { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", badge: "Stealth" },
+        { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", badge: "Precision" },
         { id: "gemini-4-argon", label: "Gemini 4 Argon", badge: "Heavy" },
       ];
 
@@ -96,14 +96,14 @@ export default function TopBar({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight text-white">
-                  PlagRemover AI
+                  CodeRefactor AI
                 </h1>
                 <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 border border-emerald-500/30">
-                  Clean Rewriter
+                  Verified Refactor
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                AI Plagiarism Remover &amp; Compact Human Code Rewriter
+                Code Similarity Analyzer &amp; Sandboxed Equivalence Verifier
               </p>
             </div>
           </div>
@@ -296,7 +296,7 @@ export default function TopBar({
                 ) : (
                   <ScanSearch className="h-4 w-4 text-cyan-300" />
                 )}
-                <span>{runningAction === "check" ? "Checking..." : "Check Plag"}</span>
+                <span>{runningAction === "check" ? "Analyzing..." : "Analyze Similarity"}</span>
               </button>
 
               <button
@@ -326,7 +326,7 @@ export default function TopBar({
                   <Sparkles className="h-4 w-4" />
                 )}
                 <span>
-                  {runningAction === "regenerate" ? "Rewriting..." : "Remove Plag"}
+                  {runningAction === "regenerate" ? "Refactoring..." : "Refactor & Verify"}
                 </span>
               </button>
 
@@ -336,8 +336,8 @@ export default function TopBar({
                 disabled={actionDisabled || !canSolveQuestion}
                 title={
                   canSolveQuestion
-                    ? "Generate a full, plagiarism-free verified solution directly from Question"
-                    : "Paste or upload a Question first"
+                    ? "Synthesize and verify an idiomatic solution directly from the specification"
+                    : "Paste or upload a Specification / Problem first"
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/45 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-45 transition cursor-pointer"
               >
@@ -346,7 +346,7 @@ export default function TopBar({
                 ) : (
                   <Wand2 className="h-4 w-4 text-violet-300" />
                 )}
-                <span>{runningAction === "solve" ? "Solving..." : "Solve Question"}</span>
+                <span>{runningAction === "solve" ? "Generating..." : "Solve Spec"}</span>
               </button>
 
               <button

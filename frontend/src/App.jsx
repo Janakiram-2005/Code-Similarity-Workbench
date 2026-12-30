@@ -860,7 +860,7 @@ export default function App() {
     setCode(SAMPLE_SNIPPETS[language] || SAMPLE_SNIPPETS["C++"]);
     setResult(null);
     setErrorState(null);
-    setPipelineStatus(`Loaded ${language} sample code. Click "Check Plag" or "Remove Plag".`);
+    setPipelineStatus(`Loaded ${language} sample code. Click "Analyze Similarity" or "Refactor & Verify".`);
   };
 
   const handleClearCode = () => {
@@ -891,11 +891,11 @@ export default function App() {
     } else if (finalResult.audited_only) {
       if (finalResult.needs_regeneration) {
         setPipelineStatus(
-          `Scan complete: ${finalResult.original.hybrid_score}% (> ${finalResult.threshold}%). Ready to Remove Plag${cacheTag}.`
+          `Analysis complete: ${finalResult.original.hybrid_score}% (> ${finalResult.threshold}%). Ready to Refactor & Verify${cacheTag}.`
         );
       } else {
         setPipelineStatus(
-          `Scan complete: ${finalResult.original.hybrid_score}% (<= ${finalResult.threshold}% — Already Clean)${cacheTag}.`
+          `Analysis complete: ${finalResult.original.hybrid_score}% (<= ${finalResult.threshold}% — Within Threshold)${cacheTag}.`
         );
       }
     } else if (!finalResult.needs_regeneration) {
@@ -1210,7 +1210,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center gap-2 text-xs">
         <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-        <span>Loading PlagRemover AI...</span>
+        <span>Loading CodeRefactor AI...</span>
       </div>
     );
   }
@@ -1348,7 +1348,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700 transition cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Back to Rewriter</span>
+                <span>Back to Workspace</span>
               </button>
             </div>
           )

@@ -14,20 +14,20 @@ import {
 function getVerdictMeta(score) {
   if (score <= 35) {
     return {
-      label: "Low AI Risk (Human-Idiomatic)",
+      label: "Low Similarity Risk (Idiomatic)",
       badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35",
       Icon: ShieldCheck,
     };
   }
   if (score <= 70) {
     return {
-      label: "Moderate AI Tells",
+      label: "Moderate Pattern Overlap",
       badgeClass: "bg-amber-500/15 text-amber-300 border-amber-500/35",
       Icon: AlertTriangle,
     };
   }
   return {
-    label: "High AI Plagiarism Risk",
+    label: "High Similarity / Boilerplate Risk",
     badgeClass: "bg-rose-500/15 text-rose-300 border-rose-500/35",
     Icon: ShieldAlert,
   };
@@ -53,14 +53,14 @@ export default function AuditPanel({
         <div className="mx-auto max-w-2xl space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs font-medium text-slate-300">
             <Activity className="h-3.5 w-3.5 text-emerald-400" />
-            <span>AI Plagiarism Analyzer &amp; Clean Rewriter Ready</span>
+            <span>Code Similarity Analyzer &amp; Equivalence Verifier Ready</span>
           </div>
           <p className="text-sm text-slate-300">
             Paste code into <span className="font-semibold text-cyan-300">Source Code</span> and click{" "}
-            <span className="font-semibold text-cyan-300">Check Plag</span> or{" "}
-            <span className="font-semibold text-emerald-300">Remove Plag</span>, or upload a prompt under{" "}
-            <span className="font-semibold text-violet-300">Question / Upload</span> and click{" "}
-            <span className="font-semibold text-violet-300">Solve Question</span>.
+            <span className="font-semibold text-cyan-300">Analyze Similarity</span> or{" "}
+            <span className="font-semibold text-emerald-300">Refactor &amp; Verify</span>, or upload a prompt under{" "}
+            <span className="font-semibold text-violet-300">Upload Spec / Problem</span> and click{" "}
+            <span className="font-semibold text-violet-300">Solve Spec</span>.
           </p>
           <p className="text-xs text-slate-500">
             Protected by Problem Contract Locking, Sandboxed I/O Verification, and 5-Gram + Sequence Structural Fingerprinting
@@ -98,21 +98,21 @@ export default function AuditPanel({
     {
       key: "logic_predictability",
       label: "Logic Predictability",
-      hint: "Canonical LLM phrasing & control flow",
+      hint: "Canonical template phrasing & control flow",
       score: inspectedAudit.category_scores?.logic_predictability ?? 0,
       invert: false,
     },
     {
       key: "comment_naming_tells",
-      label: "Comment & Naming Tells",
-      hint: "Docstrings, banners & verbose naming",
+      label: "Comments & Naming",
+      hint: "Docstrings, banners & verbose identifiers",
       score: inspectedAudit.category_scores?.comment_naming_tells ?? 0,
       invert: false,
     },
     {
       key: "contest_realism",
-      label: "Human Realism",
-      hint: "Natural human code authenticity (higher = better)",
+      label: "Idiomatic Conciseness",
+      hint: "Concise, domain-idiomatic style (higher = better)",
       score: inspectedAudit.category_scores?.contest_realism ?? 0,
       invert: true,
     },
@@ -142,7 +142,7 @@ export default function AuditPanel({
             </span>
 
             <span className="rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-[11px] text-slate-300">
-              AI Audit: {inspectedData.ai_score}% · Local Style: {inspectedData.style_score}%
+              AI Audit: {inspectedData.ai_score}% · Style Signal: {inspectedData.style_score}%
               {isViewingAttempt
                 ? ` · 5-Gram/Seq Sim: ${activeAttempt.max_similarity ?? activeAttempt.structural_similarity}%`
                 : ""}
@@ -436,7 +436,7 @@ export default function AuditPanel({
             </div>
           ) : (
             <p className="text-xs text-slate-400">
-              Run <strong>Remove Plag</strong> or <strong>Solve Question</strong> to lock invariants and verify I/O equivalence across edge cases.
+              Run <strong>Refactor &amp; Verify</strong> or <strong>Solve Spec</strong> to lock invariants and verify I/O equivalence across edge cases.
             </p>
           )}
         </div>
@@ -447,7 +447,7 @@ export default function AuditPanel({
             <div className="flex items-center gap-2">
               <BookOpenCheck className="h-4 w-4 text-emerald-400" />
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                {isQuestionSolveMode ? "Solution Notes" : "Rewrite Summary"}
+                {isQuestionSolveMode ? "Solution Notes" : "Refactor Summary"}
               </h3>
             </div>
             {result.needs_regeneration && activeAttempt && (
@@ -459,15 +459,15 @@ export default function AuditPanel({
 
           {!result.needs_regeneration ? (
             <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/25 p-3 text-xs text-emerald-200 leading-relaxed">
-              Source code passed below your {result.threshold}% risk threshold on the initial audit—no rewrite required.
+              Source code passed below your {result.threshold}% risk threshold on initial analysis—no refactoring required.
             </div>
           ) : result.audited_only ? (
             <div className="rounded-lg border border-amber-500/25 bg-amber-950/25 p-3 text-xs text-amber-200 leading-relaxed">
-              Scan complete. Click <strong>Remove Plag</strong> in the top bar to generate a compact human-idiomatic rewrite.
+              Analysis complete. Click <strong>Refactor &amp; Verify</strong> in the top bar to generate a compact idiomatic rewrite.
             </div>
           ) : whyItChanged.length === 0 ? (
             <p className="text-xs text-slate-400">
-              No rewrite notes provided for this attempt.
+              No refactor notes provided for this attempt.
             </p>
           ) : (
             <ul className="space-y-2 max-h-56 overflow-y-auto pr-1">

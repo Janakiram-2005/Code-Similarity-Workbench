@@ -80,10 +80,10 @@ export default function AuthGate({
           </div>
           <div>
             <h1 className="text-lg font-bold tracking-tight text-white">
-              PlagRemover AI
+              CodeRefactor AI
             </h1>
             <p className="text-xs text-slate-400">
-              Private Friends-Only AI Plagiarism Remover &amp; Rewriter
+              Code Similarity Analysis, Idiomatic Refactoring &amp; Verification
             </p>
           </div>
         </div>
@@ -91,11 +91,11 @@ export default function AuthGate({
         <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-2 text-xs text-slate-300">
           <div className="flex items-center gap-2 font-semibold text-slate-200">
             <Lock className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Invite-Only Google Access · Single Team Seat</span>
+            <span>Invite-Only Google Access · Single Workspace Seat</span>
           </div>
           <p className="text-slate-400 leading-relaxed">
-            Sign in with your approved Gmail account to check AI code risk,
-            rewrite code into compact human idioms, or solve uploaded problems.
+            Sign in with your approved Google account to analyze code similarity patterns,
+            refactor implementations into compact idioms, or synthesize solutions from specifications.
             Only one non-admin team session runs at a time; Admin can always sign in.
           </p>
         </div>
@@ -158,7 +158,7 @@ export default function AuthGate({
                   ? "Your access request is already waiting for admin approval."
                   : deniedInfo.access_status === "paused"
                   ? "Your access is currently paused by the admin."
-                  : "This email is not on the approved friends list yet."}
+                  : "This email is not on the approved access allowlist yet."}
               </p>
             </div>
 

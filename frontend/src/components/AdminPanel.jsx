@@ -79,12 +79,12 @@ export default function AdminPanel({
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 transition cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Rewriter</span>
+              <span>Workspace</span>
             </button>
           </div>
 
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs text-slate-400 leading-relaxed">
-            Option-B Two-Step Security: Your Google account matches <code className="font-mono text-slate-200">ADMIN_EMAIL</code>. Enter <code className="font-mono text-slate-200">ADMIN_PASSCODE</code> from <code className="font-mono text-slate-200">.env</code> to manage friends and release team locks.
+            Option-B Two-Step Security: Your Google account matches <code className="font-mono text-slate-200">ADMIN_EMAIL</code>. Enter <code className="font-mono text-slate-200">ADMIN_PASSCODE</code> from <code className="font-mono text-slate-200">.env</code> to manage allowlisted users and release workspace locks.
           </div>
 
           {!adminPasscodeConfigured && (
@@ -210,7 +210,7 @@ export default function AdminPanel({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Rewriter</span>
+            <span>Workspace</span>
           </button>
           <button
             type="button"
@@ -264,11 +264,11 @@ export default function AdminPanel({
               <span className="font-mono text-amber-300">
                 {Math.max(1, Math.ceil((teamSession.remaining_seconds || 0) / 60))}m
               </span>{" "}
-              if idle. Other friend emails are blocked until released (Admin remains unaffected).
+              if idle. Other member emails are blocked until released (Admin remains unaffected).
             </p>
           ) : (
             <p className="text-xs text-slate-400">
-              No friend currently holds the team seat. The next approved friend can sign in (auto-releases after{" "}
+              No member currently holds the workspace seat. The next approved user can sign in (auto-releases after{" "}
               {adminState?.team_session_timeout_minutes || 20}m inactivity).
             </p>
           )}
@@ -291,7 +291,7 @@ export default function AdminPanel({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Total Friends</span>
+            <span>Total Users</span>
             <Users className="h-4 w-4 text-cyan-400" />
           </div>
           <p className="mt-1 font-mono text-2xl font-bold text-white">
@@ -318,7 +318,7 @@ export default function AdminPanel({
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Friend Runs Today</span>
+            <span>Member Runs Today</span>
             <Activity className="h-4 w-4 text-violet-400" />
           </div>
           <p className="mt-1 font-mono text-2xl font-bold text-violet-300">
@@ -334,7 +334,7 @@ export default function AdminPanel({
       >
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-200">
           <UserPlus className="h-4 w-4 text-emerald-400" />
-          <span>Add Friend Email</span>
+          <span>Add Approved Email</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
@@ -343,14 +343,14 @@ export default function AdminPanel({
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="friend@gmail.com"
+            placeholder="user@example.com"
             className="md:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
           />
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Nickname (optional)"
+            placeholder="Display Name (optional)"
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
           />
           <div className="flex gap-2">
@@ -428,17 +428,17 @@ export default function AdminPanel({
         </div>
       )}
 
-      {/* Approved Friends Table */}
+      {/* Approved Users Table */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/75 overflow-hidden">
         <div className="border-b border-slate-800 px-4 py-3 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Allowed Friends ({friends.length})
+            Allowed Users ({friends.length})
           </h3>
         </div>
 
         {friends.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-400">
-            No friends added yet. Enter a friend&apos;s Gmail address above to
+            No users added yet. Enter a user&apos;s Google email address above to
             grant access.
           </div>
         ) : (
@@ -446,7 +446,7 @@ export default function AdminPanel({
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase text-slate-400">
                 <tr>
-                  <th className="px-4 py-2.5">Friend</th>
+                  <th className="px-4 py-2.5">User</th>
                   <th className="px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5">Today / Limit</th>
                   <th className="px-4 py-2.5">Total Runs</th>

@@ -128,7 +128,7 @@ export default function CodePanes({
           .map((item) => {
             const lineNum = Math.max(1, Math.min(lineCount, item.line));
             const isHigh = item.severity === "high";
-            const label = isHigh ? "HIGH AI TELL" : "MEDIUM AI TELL";
+            const label = isHigh ? "HIGH SIMILARITY SIGNAL" : "MEDIUM SIMILARITY SIGNAL";
             const message = `**${label} (Line ${lineNum})**\n\n${item.reason}`;
 
             return {
@@ -180,12 +180,12 @@ export default function CodePanes({
   };
 
   const rightCode = !result
-    ? '// Click "Check Plag" to inspect AI risk, "Remove Plag" to generate a clean human rewrite, or attach/paste a Question and click "Solve Question".'
+    ? '// Click "Analyze Similarity" to inspect code patterns, "Refactor & Verify" to generate an idiomatic rewrite, or attach/paste a Spec and click "Solve Spec".'
     : isQuestionSolveMode
     ? activeAttempt?.code || ""
     : auditedOnly
     ? needsRegen
-      ? `// Source code scored ${originalScore}% (> ${threshold}% threshold).\n// Click "Remove Plag" in the top bar to generate a plagiarism-free compact rewrite.`
+      ? `// Source code scored ${originalScore}% (> ${threshold}% threshold).\n// Click "Refactor & Verify" in the top bar to generate a compact, verified rewrite.`
       : code
     : !needsRegen
     ? code
@@ -283,7 +283,7 @@ export default function CodePanes({
                   threshold
                 )}`}
               >
-                AI Risk: {originalScore}%
+                Similarity Risk: {originalScore}%
               </span>
             )}
           </div>
@@ -311,7 +311,7 @@ export default function CodePanes({
               ) : (
                 <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
               )}
-              <span>Question / Upload</span>
+              <span>Upload Spec / Problem</span>
               {hasQuestionContext && (
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               )}
@@ -322,7 +322,7 @@ export default function CodePanes({
               onClick={() => fileInputRef.current?.click()}
               disabled={extractingQuestion}
               className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-50 transition cursor-pointer"
-              title="Upload question (.txt, .md, .pdf, or image)"
+              title="Upload specification (.txt, .md, .pdf, or image)"
             >
               {extractingQuestion ? (
                 <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
@@ -358,7 +358,7 @@ export default function CodePanes({
           <div className="border-b border-slate-800 bg-slate-950/60 p-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-[11px] font-medium text-slate-400">
-                Problem / Question Prompt (prevents topic drift or powers Solve Question)
+                Specification / Problem Prompt (prevents scope drift or powers Solve Spec)
               </label>
               <div className="flex items-center gap-2">
                 {questionAttachment && (
@@ -398,7 +398,7 @@ export default function CodePanes({
               rows={3}
               value={problemStatement}
               onChange={(e) => onProblemStatementChange(e.target.value)}
-              placeholder="Paste problem prompt, constraints, sample I/O, or attach a question file..."
+              placeholder="Paste specification, constraints, sample I/O, or attach a spec file..."
               className="w-full resize-y rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -422,13 +422,13 @@ export default function CodePanes({
         </div>
       </div>
 
-      {/* RIGHT PANE: Plag-Free Rewritten Code */}
+      {/* RIGHT PANE: Refactored & Verified Code */}
       <div className="flex flex-col rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-4 w-4 text-emerald-400" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-              {isQuestionSolveMode ? "Question Solution" : "Plag-Free Rewritten Code"}
+              {isQuestionSolveMode ? "Spec Solution" : "Refactored & Verified Code"}
             </h2>
 
             {result && isQuestionSolveMode && activeAttempt && (
@@ -535,7 +535,7 @@ export default function CodePanes({
                 type="button"
                 onClick={onRetryBetter}
                 disabled={Boolean(runningAction)}
-                title="Run another round targeting even lower AI risk and cleaner idioms"
+                title="Run another round targeting lower similarity risk and cleaner idioms"
                 className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 {runningAction === "retry" ? (
@@ -644,7 +644,7 @@ export default function CodePanes({
               <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
               <span>
                 <strong>Flagged ({originalScore}% &gt; {threshold}%):</strong> Click{" "}
-                <strong>Remove Plag</strong> to generate a compact, plagiarism-free rewrite.
+                <strong>Refactor &amp; Verify</strong> to generate a compact, verified rewrite.
               </span>
             </div>
           </div>
@@ -655,7 +655,7 @@ export default function CodePanes({
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
               <span>
-                <strong>Already Clean:</strong> Source code scored{" "}
+                <strong>Within Threshold:</strong> Source code scored{" "}
                 <span className="font-mono font-bold">{originalScore}%</span> (within{" "}
                 <span className="font-mono font-bold">{threshold}%</span> limit).
               </span>

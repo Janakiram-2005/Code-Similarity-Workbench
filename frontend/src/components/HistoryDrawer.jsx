@@ -112,7 +112,7 @@ export default function HistoryDrawer({
                 No saved snippets yet
               </p>
               <p className="text-[11px] text-slate-500">
-                Run Check Plag, Remove Plag, or Solve Question — or click Save Current above. Entries stay private to you for 5 days.
+                Run Analyze Similarity, Refactor &amp; Verify, or Solve Spec — or click Save Current above. Entries stay private to you for 5 days.
               </p>
             </div>
           ) : (
